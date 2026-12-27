@@ -18,6 +18,7 @@ import {
   ChatRoomWithMessages,
 } from '@/types/database';
 import { CharacterAvatar } from '@/components/CharacterAvatar';
+import { extractChatMessageMedia } from '@/lib/parsers';
 
 interface ChatTabProps {
   rooms: ChatRoomWithMessages[];
@@ -38,6 +39,7 @@ export function ChatTab({ rooms, onSelectCharacter }: ChatTabProps) {
   const [tapMode, setTapMode] = useState(false);
   const [revealedCount, setRevealedCount] = useState(1);
   const [showMembers, setShowMembers] = useState(false);
+  const [lightboxImageUrl, setLightboxImageUrl] = useState<string | null>(null);
 
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
 
@@ -217,7 +219,15 @@ export function ChatTab({ rooms, onSelectCharacter }: ChatTabProps) {
                     <p className="text-xs text-[#65676B] dark:text-[#B0B3B8] truncate mt-0.5">
                       {room.description ||
                         (lastMsg
-                          ? `${lastMsg.character?.name ?? ''}: ${lastMsg.content}`
+                          ? (() => {
+                              const media = extractChatMessageMedia(lastMsg.content);
+                              const previewText = media.imageUrl
+                                ? media.text
+                                  ? `📷 ${media.text}`
+                                  : '📷 Đã gửi một ảnh'
+                                : media.text;
+                              return `${lastMsg.character?.name ?? ''}: ${previewText}`;
+                            })()
                           : 'Chưa có tin nhắn')}
                     </p>
                   </div>
@@ -351,11 +361,13 @@ export function ChatTab({ rooms, onSelectCharacter }: ChatTabProps) {
                     );
                   }
 
+                  const media = extractChatMessageMedia(msg.content);
+
                   if (msg.is_right) {
                     return (
                       <div
                         key={msg.id}
-                        className="flex flex-col items-end animate-msg-in"
+                        className="flex flex-col items-end gap-1 animate-msg-in"
                       >
                         {!sameSenderAsPrev && msg.character && (
                           <button
@@ -369,9 +381,30 @@ export function ChatTab({ rooms, onSelectCharacter }: ChatTabProps) {
                             {msg.character.name}
                           </button>
                         )}
-                        <div className="max-w-[80%] sm:max-w-[70%] px-3.5 py-2 rounded-2xl rounded-br-md bg-[#1877F2] text-white text-[14px] leading-relaxed whitespace-pre-line break-words shadow-2xs">
-                          {msg.content}
-                        </div>
+                        {media.imageUrl && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setLightboxImageUrl(media.imageUrl);
+                            }}
+                            className="max-w-[260px] sm:max-w-[300px] overflow-hidden rounded-2xl rounded-br-md border border-[#1877F2]/30 bg-black/5 dark:bg-black/30 cursor-zoom-in focus:outline-none"
+                            title="Bấm để phóng to ảnh"
+                          >
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <img
+                              src={media.imageUrl}
+                              alt={`Ảnh từ ${msg.character?.name ?? 'nhân vật'}`}
+                              className="w-full max-h-[320px] object-cover"
+                              loading="lazy"
+                            />
+                          </button>
+                        )}
+                        {media.text && (
+                          <div className="max-w-[80%] sm:max-w-[70%] px-3.5 py-2 rounded-2xl rounded-br-md bg-[#1877F2] text-white text-[14px] leading-relaxed whitespace-pre-line break-words shadow-2xs">
+                            {media.text}
+                          </div>
+                        )}
                       </div>
                     );
                   }
@@ -395,7 +428,7 @@ export function ChatTab({ rooms, onSelectCharacter }: ChatTabProps) {
                         ) : null}
                       </div>
 
-                      <div className="max-w-[80%] sm:max-w-[70%] flex flex-col items-start">
+                      <div className="max-w-[80%] sm:max-w-[70%] flex flex-col items-start gap-1">
                         {!sameSenderAsPrev && msg.character && (
                           <button
                             type="button"
@@ -414,9 +447,30 @@ export function ChatTab({ rooms, onSelectCharacter }: ChatTabProps) {
                             )}
                           </button>
                         )}
-                        <div className="px-3.5 py-2 rounded-2xl rounded-bl-md bg-[#E4E6EB] dark:bg-[#3A3B3C] text-[#050505] dark:text-[#E4E6EB] text-[14px] leading-relaxed whitespace-pre-line break-words">
-                          {msg.content}
-                        </div>
+                        {media.imageUrl && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setLightboxImageUrl(media.imageUrl);
+                            }}
+                            className="max-w-[260px] sm:max-w-[300px] overflow-hidden rounded-2xl rounded-bl-md border border-[#E4E6EB] dark:border-[#3A3B3C] bg-black/5 dark:bg-black/30 cursor-zoom-in focus:outline-none"
+                            title="Bấm để phóng to ảnh"
+                          >
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <img
+                              src={media.imageUrl}
+                              alt={`Ảnh từ ${msg.character?.name ?? 'nhân vật'}`}
+                              className="w-full max-h-[320px] object-cover"
+                              loading="lazy"
+                            />
+                          </button>
+                        )}
+                        {media.text && (
+                          <div className="px-3.5 py-2 rounded-2xl rounded-bl-md bg-[#E4E6EB] dark:bg-[#3A3B3C] text-[#050505] dark:text-[#E4E6EB] text-[14px] leading-relaxed whitespace-pre-line break-words">
+                            {media.text}
+                          </div>
+                        )}
                       </div>
                     </div>
                   );
@@ -573,6 +627,30 @@ export function ChatTab({ rooms, onSelectCharacter }: ChatTabProps) {
           </>
         )}
       </div>
+
+      {/* Lightbox phóng to ảnh trong phòng chat */}
+      {lightboxImageUrl && (
+        <div
+          className="fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-4"
+          onClick={() => setLightboxImageUrl(null)}
+        >
+          <button
+            type="button"
+            onClick={() => setLightboxImageUrl(null)}
+            className="absolute top-4 right-4 p-2 rounded-full bg-white/15 hover:bg-white/25 text-white cursor-pointer"
+            aria-label="Đóng ảnh"
+          >
+            <X className="w-6 h-6" />
+          </button>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={lightboxImageUrl}
+            alt="Ảnh phóng to trong phòng chat"
+            className="max-w-full max-h-[90vh] object-contain rounded-lg"
+            onClick={(e) => e.stopPropagation()}
+          />
+        </div>
+      )}
     </div>
   );
 }

@@ -31,6 +31,50 @@ export interface ParsedChatMessage {
   isRight: boolean;
 }
 
+const STANDALONE_IMAGE_URL_RE =
+  /^(https?:\/\/\S+\.(?:png|jpe?g|gif|webp|avif|bmp)(?:\?\S*)?)$/i;
+
+export function encodeChatMessageContent(text: string, imageUrl?: string): string {
+  const cleanImg = (imageUrl ?? '').trim();
+  const cleanText = text.trim();
+  if (!cleanImg) return cleanText;
+  return cleanText ? `[img]${cleanImg}[/img]\n${cleanText}` : `[img]${cleanImg}[/img]`;
+}
+
+export function extractChatMessageMedia(rawContent: string): {
+  imageUrl: string | null;
+  text: string;
+} {
+  const trimmed = rawContent.trim();
+  if (!trimmed) return { imageUrl: null, text: '' };
+
+  // 1. Định dạng chuẩn: [img]https://...[/img] kèm chú thích tùy chọn
+  const tagMatch = trimmed.match(/\[img\](https?:\/\/[^\s\]]+)\[\/img\]/i);
+  if (tagMatch) {
+    const imageUrl = tagMatch[1].trim();
+    const text = trimmed.replace(tagMatch[0], '').trim();
+    return { imageUrl, text };
+  }
+
+  // 2. Định dạng kịch bản nhanh: [ảnh] https://... hoặc [img] https://... (có thể kèm "| chú thích")
+  const prefixMatch = trimmed.match(
+    /^\[(?:ảnh|anh|hình|hinh|img|image)\]\s*:?\s*(https?:\/\/[^\s|]+)(?:\s*\|\s*([\s\S]+)|\s+([\s\S]+))?$/i
+  );
+  if (prefixMatch) {
+    const imageUrl = prefixMatch[1].trim();
+    const text = (prefixMatch[2] ?? prefixMatch[3] ?? '').trim();
+    return { imageUrl, text };
+  }
+
+  // 3. Tự nhận diện nếu cả tin nhắn chỉ là một đường link ảnh trực tiếp
+  const standaloneMatch = trimmed.match(STANDALONE_IMAGE_URL_RE);
+  if (standaloneMatch) {
+    return { imageUrl: standaloneMatch[1].trim(), text: '' };
+  }
+
+  return { imageUrl: null, text: rawContent };
+}
+
 export interface NormalizedImportCharacter {
   name: string;
   story: string;
@@ -297,13 +341,17 @@ export function parseChatScript(
     }
 
     const isRight = forceRight || (Boolean(povCharacterId) && matchedChar.id === povCharacterId);
+    const media = extractChatMessageMedia(content);
+    const normalizedContent = media.imageUrl
+      ? encodeChatMessageContent(media.text, media.imageUrl)
+      : content;
 
     messages.push({
       line: lineNum,
       messageType: 'text',
       characterId: matchedChar.id,
       characterName: matchedChar.name,
-      content,
+      content: normalizedContent,
       isRight,
     });
   });
@@ -806,13 +854,22 @@ export function parseChatRoomsImportJson(
             .trim()
             .toLowerCase();
           const mContent = String(mObj.content ?? '').trim();
+          const mImageUrl = String(mObj.image_url ?? mObj.image ?? '').trim();
 
-          if (!mContent) {
-            errors.push(`Phòng chat #${roomNum} ("${title}") tin #${msgNum}: thiếu nội dung ("content").`);
+          if (!mContent && !mImageUrl) {
+            errors.push(
+              `Phòng chat #${roomNum} ("${title}") tin #${msgNum}: thiếu nội dung ("content") hoặc link ảnh ("image_url").`
+            );
             return;
           }
 
           if (mTypeRaw === 'system' || mTypeRaw === 'timestamp') {
+            if (!mContent) {
+              errors.push(
+                `Phòng chat #${roomNum} ("${title}") tin #${msgNum}: thiếu nội dung ("content").`
+              );
+              return;
+            }
             messages.push({
               messageType: mTypeRaw,
               characterId: null,
@@ -848,11 +905,17 @@ export function parseChatRoomsImportJson(
               ? explicitRight
               : Boolean(povCharacterId) && matchedSender.id === povCharacterId;
 
+          const parsedMedia = mImageUrl
+            ? { imageUrl: mImageUrl, text: mContent }
+            : extractChatMessageMedia(mContent);
+
           messages.push({
             messageType: 'text',
             characterId: matchedSender.id,
             characterName: matchedSender.name,
-            content: mContent,
+            content: parsedMedia.imageUrl
+              ? encodeChatMessageContent(parsedMedia.text, parsedMedia.imageUrl)
+              : mContent,
             isRight,
           });
         });

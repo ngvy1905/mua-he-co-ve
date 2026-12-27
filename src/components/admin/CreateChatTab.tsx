@@ -11,7 +11,11 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { CharacterWithStory } from '@/types/database';
-import { parseChatRoomsImportJson, parseChatScript } from '@/lib/parsers';
+import {
+  extractChatMessageMedia,
+  parseChatRoomsImportJson,
+  parseChatScript,
+} from '@/lib/parsers';
 import { supabase } from '@/lib/supabase';
 
 interface CreateChatTabProps {
@@ -64,6 +68,12 @@ export function CreateChatTab({ characters, onCreated }: CreateChatTabProps) {
           { type: 'timestamp', content: '23:45' },
           { type: 'system', content: `${c1} đã tạo nhóm chat.` },
           { author: c1, content: 'Mọi người ngủ hết chưa?', is_right: false },
+          {
+            author: c1,
+            image_url: 'https://images.unsplash.com/photo-1519681393784-d120267933ba?w=600',
+            content: 'Ngoài trời đẹp lắm nè!',
+            is_right: false,
+          },
           { author: c2, content: 'Chưa, có chuyện gì thế?', is_right: true },
           { type: 'timestamp', content: '10 phút sau' },
           { author: c3, content: 'Hai người nhắn ít thôi cho tôi ngủ!', is_right: false },
@@ -394,6 +404,12 @@ export function CreateChatTab({ characters, onCreated }: CreateChatTabProps) {
                     &gt; Tên Nhân Vật: Nội dung
                   </code>
                 </p>
+                <p>
+                  • Gửi ảnh (thêm <code>| chú thích</code> nếu muốn):{' '}
+                  <code className="px-1 py-0.5 rounded bg-white dark:bg-[#242526] text-[#1877F2]">
+                    Tên Nhân Vật: [ảnh] https://link-anh.jpg | Nhìn nè!
+                  </code>
+                </p>
               </div>
 
               <div className="space-y-1.5">
@@ -486,27 +502,49 @@ export function CreateChatTab({ characters, onCreated }: CreateChatTabProps) {
                       );
                     }
 
+                    const media = extractChatMessageMedia(msg.content);
+
                     if (msg.isRight) {
                       return (
-                        <div key={idx} className="flex flex-col items-end">
+                        <div key={idx} className="flex flex-col items-end gap-1">
                           <span className="text-[10px] text-[#65676B] dark:text-[#B0B3B8] mr-2 mb-0.5">
                             {msg.characterName}
                           </span>
-                          <div className="max-w-[80%] px-3 py-1.5 rounded-2xl rounded-br-sm bg-[#1877F2] text-white text-xs leading-relaxed">
-                            {msg.content}
-                          </div>
+                          {media.imageUrl && (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img
+                              src={media.imageUrl}
+                              alt="Xem trước ảnh"
+                              className="max-w-[180px] max-h-[160px] rounded-xl object-cover border border-[#1877F2]/30"
+                            />
+                          )}
+                          {media.text && (
+                            <div className="max-w-[80%] px-3 py-1.5 rounded-2xl rounded-br-sm bg-[#1877F2] text-white text-xs leading-relaxed">
+                              {media.text}
+                            </div>
+                          )}
                         </div>
                       );
                     }
 
                     return (
-                      <div key={idx} className="flex flex-col items-start">
+                      <div key={idx} className="flex flex-col items-start gap-1">
                         <span className="text-[10px] text-[#65676B] dark:text-[#B0B3B8] ml-2 mb-0.5">
                           {msg.characterName}
                         </span>
-                        <div className="max-w-[80%] px-3 py-1.5 rounded-2xl rounded-bl-sm bg-[#E4E6EB] dark:bg-[#3A3B3C] text-[#050505] dark:text-[#E4E6EB] text-xs leading-relaxed">
-                          {msg.content}
-                        </div>
+                        {media.imageUrl && (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            src={media.imageUrl}
+                            alt="Xem trước ảnh"
+                            className="max-w-[180px] max-h-[160px] rounded-xl object-cover border border-[#E4E6EB] dark:border-[#3A3B3C]"
+                          />
+                        )}
+                        {media.text && (
+                          <div className="max-w-[80%] px-3 py-1.5 rounded-2xl rounded-bl-sm bg-[#E4E6EB] dark:bg-[#3A3B3C] text-[#050505] dark:text-[#E4E6EB] text-xs leading-relaxed">
+                            {media.text}
+                          </div>
+                        )}
                       </div>
                     );
                   })
