@@ -11,6 +11,7 @@ import {
   ChevronLeft,
   Search,
   Sparkles,
+  X,
 } from 'lucide-react';
 import {
   CharacterWithStory,
@@ -23,6 +24,11 @@ interface ChatTabProps {
   onSelectCharacter: (character: CharacterWithStory) => void;
 }
 
+interface RoomMemberSummary {
+  character: CharacterWithStory;
+  messageCount: number;
+}
+
 export function ChatTab({ rooms, onSelectCharacter }: ChatTabProps) {
   const [selectedRoomId, setSelectedRoomId] = useState<string | null>(
     rooms[0]?.id ?? null
@@ -31,6 +37,7 @@ export function ChatTab({ rooms, onSelectCharacter }: ChatTabProps) {
   const [searchRoom, setSearchRoom] = useState('');
   const [tapMode, setTapMode] = useState(false);
   const [revealedCount, setRevealedCount] = useState(1);
+  const [showMembers, setShowMembers] = useState(false);
 
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
 
@@ -49,6 +56,38 @@ export function ChatTab({ rooms, onSelectCharacter }: ChatTabProps) {
     );
   }, [rooms, searchRoom]);
 
+  // Danh sách nhân vật tham gia trong phòng chat đang mở
+  const roomMembers = useMemo<RoomMemberSummary[]>(() => {
+    if (!activeRoom) return [];
+    const map = new Map<string, RoomMemberSummary>();
+
+    for (const msg of activeRoom.messages) {
+      if (msg.character) {
+        const existing = map.get(msg.character.id);
+        if (existing) {
+          existing.messageCount += 1;
+        } else {
+          map.set(msg.character.id, {
+            character: msg.character,
+            messageCount: 1,
+          });
+        }
+      }
+    }
+
+    if (activeRoom.pov_character && !map.has(activeRoom.pov_character.id)) {
+      map.set(activeRoom.pov_character.id, {
+        character: activeRoom.pov_character,
+        messageCount: 0,
+      });
+    }
+
+    return Array.from(map.values()).sort((a, b) => {
+      if (b.messageCount !== a.messageCount) return b.messageCount - a.messageCount;
+      return a.character.name.localeCompare(b.character.name, 'vi');
+    });
+  }, [activeRoom]);
+
   const totalMessages = activeRoom?.messages.length ?? 0;
   const visibleMessages = useMemo(() => {
     if (!activeRoom) return [];
@@ -64,6 +103,7 @@ export function ChatTab({ rooms, onSelectCharacter }: ChatTabProps) {
     setSelectedRoomId(roomId);
     setMobileShowChat(true);
     setRevealedCount(1);
+    setShowMembers(false);
   };
 
   const handleToggleTapMode = () => {
@@ -106,13 +146,13 @@ export function ChatTab({ rooms, onSelectCharacter }: ChatTabProps) {
   const isDoneRevealing = revealedCount >= totalMessages;
 
   return (
-    <div className="max-w-[1280px] mx-auto px-0 sm:px-4 sm:py-4">
-      <div className="bg-white dark:bg-[#242526] sm:rounded-2xl sm:border border-[#E4E6EB] dark:border-[#3A3B3C] shadow-xs overflow-hidden flex h-[calc(100vh-64px)] sm:h-[calc(100vh-92px)]">
+    <div className="max-w-[1320px] mx-auto px-0 sm:px-4 sm:py-4">
+      <div className="bg-white dark:bg-[#242526] sm:rounded-2xl sm:border border-[#E4E6EB] dark:border-[#3A3B3C] shadow-xs overflow-hidden flex h-[calc(100vh-64px)] sm:h-[calc(100vh-92px)] relative">
         {/* LEFT SIDEBAR: Rooms List */}
         <aside
           className={`${
             mobileShowChat ? 'hidden md:flex' : 'flex'
-          } w-full md:w-[320px] lg:w-[340px] flex-col border-r border-[#E4E6EB] dark:border-[#3A3B3C] shrink-0`}
+          } w-full md:w-[300px] lg:w-[320px] flex-col border-r border-[#E4E6EB] dark:border-[#3A3B3C] shrink-0`}
         >
           <div className="p-3.5 border-b border-[#E4E6EB] dark:border-[#3A3B3C]">
             <h2 className="text-xl font-bold text-[#050505] dark:text-[#E4E6EB] mb-2.5">
@@ -187,7 +227,7 @@ export function ChatTab({ rooms, onSelectCharacter }: ChatTabProps) {
           </div>
         </aside>
 
-        {/* RIGHT PANE: Messenger Window */}
+        {/* CENTER PANE: Messenger Window */}
         <section
           className={`${
             mobileShowChat ? 'flex' : 'hidden md:flex'
@@ -231,25 +271,42 @@ export function ChatTab({ rooms, onSelectCharacter }: ChatTabProps) {
                     <p className="text-xs text-[#65676B] dark:text-[#B0B3B8] truncate">
                       {activeRoom.description ||
                         (activeRoom.room_type === 'group'
-                          ? 'Nhóm chat giả tưởng'
+                          ? `${roomMembers.length} thành viên`
                           : 'Trò chuyện 1-1')}
                     </p>
                   </div>
                 </div>
 
-                {/* Chạm từng tin toggle */}
-                <button
-                  type="button"
-                  onClick={handleToggleTapMode}
-                  className={`shrink-0 flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold transition-all cursor-pointer ${
-                    tapMode
-                      ? 'bg-[#1877F2] text-white shadow-sm'
-                      : 'bg-[#F0F2F5] dark:bg-[#3A3B3C] text-[#050505] dark:text-[#E4E6EB] hover:bg-[#E4E6EB] dark:hover:bg-[#4E4F50]'
-                  }`}
-                >
-                  <MousePointerClick className="w-3.5 h-3.5" />
-                  <span>Chạm từng tin</span>
-                </button>
+                {/* Header Right Actions: Thành viên + Chạm từng tin */}
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setShowMembers((v) => !v)}
+                    className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-full text-xs font-semibold transition-all cursor-pointer ${
+                      showMembers
+                        ? 'bg-[#E7F3FF] text-[#1877F2] dark:bg-[#1877F2]/25 dark:text-[#66A6FF]'
+                        : 'bg-[#F0F2F5] dark:bg-[#3A3B3C] text-[#050505] dark:text-[#E4E6EB] hover:bg-[#E4E6EB] dark:hover:bg-[#4E4F50]'
+                    }`}
+                    title="Xem danh sách nhân vật trong phòng chat"
+                  >
+                    <Users className="w-3.5 h-3.5" />
+                    <span className="hidden sm:inline">Thành viên</span>
+                    <span className="tabular-nums">({roomMembers.length})</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleToggleTapMode}
+                    className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-full text-xs font-semibold transition-all cursor-pointer ${
+                      tapMode
+                        ? 'bg-[#1877F2] text-white shadow-sm'
+                        : 'bg-[#F0F2F5] dark:bg-[#3A3B3C] text-[#050505] dark:text-[#E4E6EB] hover:bg-[#E4E6EB] dark:hover:bg-[#4E4F50]'
+                    }`}
+                  >
+                    <MousePointerClick className="w-3.5 h-3.5" />
+                    <span className="hidden sm:inline">Chạm từng tin</span>
+                  </button>
+                </div>
               </div>
 
               {/* Messages Canvas */}
@@ -294,7 +351,6 @@ export function ChatTab({ rooms, onSelectCharacter }: ChatTabProps) {
                     );
                   }
 
-                  // Text message bubble
                   if (msg.is_right) {
                     return (
                       <div
@@ -320,7 +376,6 @@ export function ChatTab({ rooms, onSelectCharacter }: ChatTabProps) {
                     );
                   }
 
-                  // Left message bubble
                   return (
                     <div
                       key={msg.id}
@@ -382,7 +437,11 @@ export function ChatTab({ rooms, onSelectCharacter }: ChatTabProps) {
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2 text-xs font-medium text-[#65676B] dark:text-[#B0B3B8]">
                       <span>
-                        Tin nhắn: <strong className="text-[#050505] dark:text-[#E4E6EB]">{Math.min(revealedCount, totalMessages)}</strong> / {totalMessages}
+                        Tin nhắn:{' '}
+                        <strong className="text-[#050505] dark:text-[#E4E6EB]">
+                          {Math.min(revealedCount, totalMessages)}
+                        </strong>{' '}
+                        / {totalMessages}
                       </span>
                       <button
                         type="button"
@@ -435,6 +494,84 @@ export function ChatTab({ rooms, onSelectCharacter }: ChatTabProps) {
             </>
           ) : null}
         </section>
+
+        {/* RIGHT DRAWER: Room Members List */}
+        {showMembers && activeRoom && (
+          <>
+            {/* Mobile backdrop */}
+            <div
+              className="lg:hidden fixed inset-0 z-40 bg-black/40"
+              onClick={() => setShowMembers(false)}
+            />
+
+            <aside className="fixed lg:static right-0 top-14 bottom-0 z-50 lg:z-auto w-[285px] bg-white dark:bg-[#242526] border-l border-[#E4E6EB] dark:border-[#3A3B3C] flex flex-col shrink-0 shadow-xl lg:shadow-none">
+              <div className="p-3.5 border-b border-[#E4E6EB] dark:border-[#3A3B3C] flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <h4 className="font-bold text-sm text-[#050505] dark:text-[#E4E6EB] truncate">
+                    Thành viên ({roomMembers.length})
+                  </h4>
+                  <p className="text-[11px] text-[#65676B] dark:text-[#B0B3B8] truncate">
+                    Bấm vào nhân vật để xem hồ sơ
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowMembers(false)}
+                  className="p-1.5 rounded-full hover:bg-[#F0F2F5] dark:hover:bg-[#3A3B3C] text-[#65676B] dark:text-[#B0B3B8] cursor-pointer"
+                  aria-label="Đóng danh sách thành viên"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="flex-1 overflow-y-auto p-2 space-y-1">
+                {roomMembers.length > 0 ? (
+                  roomMembers.map(({ character, messageCount }) => (
+                    <button
+                      key={character.id}
+                      type="button"
+                      onClick={() => onSelectCharacter(character)}
+                      className="w-full flex items-center gap-2.5 p-2 rounded-xl hover:bg-[#F0F2F5] dark:hover:bg-[#3A3B3C] transition-colors text-left cursor-pointer"
+                    >
+                      <CharacterAvatar character={character} size="sm" showOnline />
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center justify-between gap-1.5">
+                          <p className="text-sm font-semibold text-[#050505] dark:text-[#E4E6EB] truncate">
+                            {character.name}
+                          </p>
+                          <span className="text-[11px] text-[#65676B] dark:text-[#B0B3B8] shrink-0 tabular-nums">
+                            {messageCount} tin
+                          </span>
+                        </div>
+
+                        <div className="flex items-center gap-1.5 mt-0.5">
+                          {character.story && (
+                            <span className="text-[11px] text-[#65676B] dark:text-[#B0B3B8] truncate flex items-center gap-1">
+                              <span
+                                className="w-1.5 h-1.5 rounded-full shrink-0"
+                                style={{ backgroundColor: character.story.color }}
+                              />
+                              <span className="truncate">{character.story.name}</span>
+                            </span>
+                          )}
+                          {character.badge && (
+                            <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-[#E7F3FF] text-[#1877F2] dark:bg-[#1877F2]/20 dark:text-[#66A6FF] truncate max-w-[100px]">
+                              {character.badge}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </button>
+                  ))
+                ) : (
+                  <p className="p-4 text-xs text-center text-[#65676B] dark:text-[#B0B3B8]">
+                    Chưa có nhân vật nào nhắn tin trong phòng này.
+                  </p>
+                )}
+              </div>
+            </aside>
+          </>
+        )}
       </div>
     </div>
   );

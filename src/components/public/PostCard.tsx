@@ -1,7 +1,16 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Globe, MessageCircle, ChevronDown, ChevronUp, X } from 'lucide-react';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import {
+  Globe,
+  MessageCircle,
+  ChevronDown,
+  ChevronUp,
+  X,
+  ArrowUpRight,
+} from 'lucide-react';
 import {
   CharacterWithStory,
   CommentWithRelations,
@@ -16,6 +25,7 @@ interface PostCardProps {
   userReaction: ReactionKey | null;
   onReact: (postId: string, reaction: ReactionKey) => void;
   onSelectCharacter: (character: CharacterWithStory) => void;
+  isDetailView?: boolean;
 }
 
 export function PostCard({
@@ -23,8 +33,12 @@ export function PostCard({
   userReaction,
   onReact,
   onSelectCharacter,
+  isDetailView = false,
 }: PostCardProps) {
-  const [showComments, setShowComments] = useState(post.total_comments > 0 && post.total_comments <= 6);
+  const router = useRouter();
+  const [showComments, setShowComments] = useState(
+    isDetailView || (post.total_comments > 0 && post.total_comments <= 6)
+  );
   const [lightboxOpen, setLightboxOpen] = useState(false);
 
   const author = post.character;
@@ -42,6 +56,13 @@ export function PostCard({
 
   const handleAuthorClick = () => {
     if (author) onSelectCharacter(author);
+  };
+
+  const handleContentClick = () => {
+    if (isDetailView) return;
+    const selection = window.getSelection()?.toString();
+    if (selection && selection.length > 0) return;
+    router.push(`/post/${post.id}`);
   };
 
   return (
@@ -90,15 +111,44 @@ export function PostCard({
           </div>
 
           <div className="mt-0.5 flex items-center gap-1.5 text-xs text-[#65676B] dark:text-[#B0B3B8]">
-            <span>{post.fake_time || 'Vừa xong'}</span>
+            {isDetailView ? (
+              <span>{post.fake_time || 'Vừa xong'}</span>
+            ) : (
+              <Link
+                href={`/post/${post.id}`}
+                className="hover:underline"
+                title="Mở trang riêng của bài viết này"
+              >
+                {post.fake_time || 'Vừa xong'}
+              </Link>
+            )}
             <span>·</span>
             <Globe className="w-3.5 h-3.5" aria-label="Công khai" />
           </div>
         </div>
+
+        {!isDetailView && (
+          <Link
+            href={`/post/${post.id}`}
+            className="shrink-0 p-1.5 rounded-full text-[#65676B] dark:text-[#B0B3B8] hover:bg-[#F0F2F5] dark:hover:bg-[#3A3B3C] hover:text-[#1877F2] transition-colors"
+            title="Xem riêng bài viết này"
+            aria-label="Xem riêng bài viết"
+          >
+            <ArrowUpRight className="w-4 h-4" />
+          </Link>
+        )}
       </div>
 
       {/* Content */}
-      <div className="px-4 pb-3 text-[15px] leading-relaxed text-[#050505] dark:text-[#E4E6EB] whitespace-pre-line break-words">
+      <div
+        onClick={handleContentClick}
+        className={`px-4 pb-3 text-[15px] leading-relaxed text-[#050505] dark:text-[#E4E6EB] whitespace-pre-line break-words ${
+          !isDetailView
+            ? 'cursor-pointer hover:bg-[#F7F8FA]/70 dark:hover:bg-white/[0.02] transition-colors'
+            : ''
+        }`}
+        title={!isDetailView ? 'Bấm để mở riêng bài viết này' : undefined}
+      >
         {post.content}
       </div>
 
@@ -248,9 +298,7 @@ function CommentThread({
 
   return (
     <div className="relative">
-      {/* Root comment */}
       <div className="flex items-start gap-2.5 relative">
-        {/* Vertical trunk line going down to replies */}
         {hasReplies && (
           <div
             className="absolute left-[15px] top-9 bottom-0 w-[2px] bg-[#D8DADF] dark:bg-[#3E4042]"
@@ -270,21 +318,18 @@ function CommentThread({
         </div>
       </div>
 
-      {/* Replies (Level 2) */}
       {hasReplies && (
         <div className="mt-2 ml-[15px] pl-6 space-y-2 relative">
           {comment.replies.map((reply, idx) => {
             const isLast = idx === comment.replies.length - 1;
             return (
               <div key={reply.id} className="relative flex items-start gap-2">
-                {/* Vertical continuation line if not last reply */}
                 {!isLast && (
                   <div
                     className="absolute -left-6 top-0 bottom-[-8px] w-[2px] bg-[#D8DADF] dark:bg-[#3E4042]"
                     aria-hidden="true"
                   />
                 )}
-                {/* Curved L-connector linking parent trunk to reply avatar */}
                 <div
                   className="absolute -left-6 top-[-8px] w-5 h-6 border-l-2 border-b-2 border-[#D8DADF] dark:border-[#3E4042] rounded-bl-xl"
                   aria-hidden="true"

@@ -1,7 +1,8 @@
 'use client';
 
 import React, { useEffect } from 'react';
-import { X, BookOpen, Globe, MessageCircle } from 'lucide-react';
+import Link from 'next/link';
+import { X, BookOpen, Globe, MessageCircle, ArrowUpRight } from 'lucide-react';
 import {
   CharacterWithStory,
   PostWithRelations,
@@ -134,17 +135,25 @@ export function CharacterProfileModal({
                   0
                 );
                 return (
-                  <div
+                  <Link
                     key={post.id}
-                    className="bg-white dark:bg-[#242526] rounded-xl p-4 border border-[#E4E6EB] dark:border-[#3A3B3C] space-y-2.5"
+                    href={`/post/${post.id}`}
+                    onClick={onClose}
+                    className="block bg-white dark:bg-[#242526] rounded-xl p-4 border border-[#E4E6EB] dark:border-[#3A3B3C] hover:border-[#1877F2]/60 transition-colors space-y-2.5 group"
                   >
-                    <div className="flex items-center gap-2 text-xs text-[#65676B] dark:text-[#B0B3B8]">
-                      <span className="font-semibold text-[#050505] dark:text-[#E4E6EB]">
-                        {character.name}
+                    <div className="flex items-center justify-between gap-2 text-xs text-[#65676B] dark:text-[#B0B3B8]">
+                      <div className="flex items-center gap-2">
+                        <span className="font-semibold text-[#050505] dark:text-[#E4E6EB]">
+                          {character.name}
+                        </span>
+                        <span>·</span>
+                        <span>{post.fake_time}</span>
+                        <Globe className="w-3 h-3" />
+                      </div>
+                      <span className="inline-flex items-center gap-0.5 text-[#1877F2] font-medium opacity-80 group-hover:opacity-100">
+                        Xem riêng
+                        <ArrowUpRight className="w-3.5 h-3.5" />
                       </span>
-                      <span>·</span>
-                      <span>{post.fake_time}</span>
-                      <Globe className="w-3 h-3" />
                     </div>
 
                     <p className="text-sm leading-relaxed text-[#050505] dark:text-[#E4E6EB] whitespace-pre-line break-words">
@@ -175,7 +184,7 @@ export function CharacterProfileModal({
                         {post.total_comments} bình luận
                       </span>
                     </div>
-                  </div>
+                  </Link>
                 );
               })
             ) : (
