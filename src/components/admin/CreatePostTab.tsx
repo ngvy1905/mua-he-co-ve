@@ -648,25 +648,34 @@ export function CreatePostTab({ characters, onCreated }: CreatePostTabProps) {
                 {parsedBulkPosts.items.reduce((s, p) => s + p.totalComments, 0)} bình luận):
               </p>
               <div className="max-h-44 overflow-y-auto space-y-1.5">
-                {parsedBulkPosts.items.map((p, idx) => (
-                  <div
-                    key={idx}
-                    className="text-xs bg-white dark:bg-[#242526] px-3 py-2 rounded-lg border border-[#E4E6EB] dark:border-[#3A3B3C] flex items-center justify-between gap-2"
-                  >
-                    <div className="min-w-0">
-                      <span className="font-semibold text-[#050505] dark:text-[#E4E6EB]">
-                        #{idx + 1} {p.characterName}
-                      </span>{' '}
-                      <span className="text-[#65676B] dark:text-[#B0B3B8]">
-                        ({p.fakeTime}): {p.content.slice(0, 70)}
-                        {p.content.length > 70 ? '...' : ''}
+                {parsedBulkPosts.items.map((p, idx) => {
+                  const totalCmtReacts = p.comments.reduce(
+                    (sum, c) =>
+                      sum +
+                      c.likesCount +
+                      c.replies.reduce((rs, r) => rs + r.likesCount, 0),
+                    0
+                  );
+                  return (
+                    <div
+                      key={idx}
+                      className="text-xs bg-white dark:bg-[#242526] px-3 py-2 rounded-lg border border-[#E4E6EB] dark:border-[#3A3B3C] flex items-center justify-between gap-2"
+                    >
+                      <div className="min-w-0">
+                        <span className="font-semibold text-[#050505] dark:text-[#E4E6EB]">
+                          #{idx + 1} {p.characterName}
+                        </span>{' '}
+                        <span className="text-[#65676B] dark:text-[#B0B3B8]">
+                          ({p.fakeTime}): {p.content.slice(0, 70)}
+                          {p.content.length > 70 ? '...' : ''}
+                        </span>
+                      </div>
+                      <span className="shrink-0 text-[11px] font-semibold text-[#1877F2]">
+                        {p.totalComments} bình luận · {totalCmtReacts} cảm xúc BL
                       </span>
                     </div>
-                    <span className="shrink-0 text-[11px] font-semibold text-[#1877F2]">
-                      {p.totalComments} bình luận
-                    </span>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
           )}

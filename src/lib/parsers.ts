@@ -544,13 +544,52 @@ export interface ParsedImportChatRoom {
 }
 
 function parseReactionsObject(raw: unknown): ReactionsMap {
+  if (typeof raw === 'string') {
+    return parseCommentReactionsToken(raw) ?? { ...DEFAULT_REACTIONS };
+  }
+  if (typeof raw === 'number' && Number.isFinite(raw) && raw >= 0) {
+    return { ...DEFAULT_REACTIONS, like: Math.floor(raw) };
+  }
+
   const result: ReactionsMap = { ...DEFAULT_REACTIONS };
   if (raw && typeof raw === 'object') {
     const obj = raw as Record<string, unknown>;
-    (Object.keys(DEFAULT_REACTIONS) as ReactionKey[]).forEach((k) => {
-      const val = Number(obj[k]);
-      result[k] = Number.isFinite(val) && val >= 0 ? Math.floor(val) : 0;
-    });
+    const keyAliasMap: Record<string, ReactionKey> = {
+      like: 'like',
+      likes: 'like',
+      thich: 'like',
+      '👍': 'like',
+      love: 'love',
+      heart: 'love',
+      yeu: 'love',
+      '❤️': 'love',
+      '❤': 'love',
+      '♥': 'love',
+      haha: 'haha',
+      cuoi: 'haha',
+      '😆': 'haha',
+      '😂': 'haha',
+      wow: 'wow',
+      '😮': 'wow',
+      sad: 'sad',
+      buon: 'sad',
+      '😢': 'sad',
+      '😭': 'sad',
+      angry: 'angry',
+      phanno: 'angry',
+      gian: 'angry',
+      '😡': 'angry',
+      '😠': 'angry',
+    };
+
+    for (const [rawKey, rawVal] of Object.entries(obj)) {
+      const normalizedKey = rawKey.trim().toLowerCase();
+      const mapped = keyAliasMap[normalizedKey];
+      const val = Number(rawVal);
+      if (mapped && Number.isFinite(val) && val >= 0) {
+        result[mapped] += Math.floor(val);
+      }
+    }
   }
   return result;
 }
@@ -614,7 +653,7 @@ export function parsePostsImportJson(
     const content = String(obj.content ?? '').trim();
     const fakeTime = String(obj.fake_time ?? obj.time ?? 'Vừa xong').trim() || 'Vừa xong';
     const imageUrl = String(obj.image_url ?? obj.image ?? '').trim();
-    const reactions = parseReactionsObject(obj.reactions);
+    const reactions = parseReactionsObject(obj.reactions ?? obj.reaction);
 
     if (!authorName) {
       errors.push(`Bài viết #${postNum}: thiếu tên nhân vật đăng bài ("author").`);
@@ -678,7 +717,7 @@ export function parsePostsImportJson(
         const cObj = cRaw as Record<string, unknown>;
         const cAuthor = String(cObj.author ?? cObj.character ?? cObj.name ?? '').trim();
         const cContent = String(cObj.content ?? '').trim();
-        const cReactions = parseReactionsObject(cObj.reactions);
+        const cReactions = parseReactionsObject(cObj.reactions ?? cObj.reaction);
         const cLegacyLikes = Math.max(0, Math.floor(Number(cObj.likes ?? cObj.likes_count ?? 0) || 0));
         if (cLegacyLikes > 0 && cReactions.like === 0) {
           cReactions.like = cLegacyLikes;
@@ -713,7 +752,7 @@ export function parsePostsImportJson(
             const rObj = rRaw as Record<string, unknown>;
             const rAuthor = String(rObj.author ?? rObj.character ?? rObj.name ?? '').trim();
             const rContent = String(rObj.content ?? '').trim();
-            const rReactions = parseReactionsObject(rObj.reactions);
+            const rReactions = parseReactionsObject(rObj.reactions ?? rObj.reaction);
             const rLegacyLikes = Math.max(0, Math.floor(Number(rObj.likes ?? rObj.likes_count ?? 0) || 0));
             if (rLegacyLikes > 0 && rReactions.like === 0) {
               rReactions.like = rLegacyLikes;
