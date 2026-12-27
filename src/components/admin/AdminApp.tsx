@@ -301,7 +301,11 @@ export function AdminApp() {
           <CreatePostTab characters={characters} onCreated={fetchAdminData} />
         )}
         {activeTab === 'chat' && (
-          <CreateChatTab characters={characters} onCreated={fetchAdminData} />
+          <CreateChatTab
+            characters={characters}
+            rooms={rooms}
+            onCreated={fetchAdminData}
+          />
         )}
         {activeTab === 'characters' && (
           <CharactersAdminTab stories={stories} onUpdated={fetchAdminData} />

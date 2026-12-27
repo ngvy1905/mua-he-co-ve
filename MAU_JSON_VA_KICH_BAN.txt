@@ -112,7 +112,9 @@ Vị trí: /admin -> tab "Đăng bài & Bình luận" -> bấm nút "Import JSON
 Ghi chú Phần 2:
 - "author" và "content" là bắt buộc.
 - "image_url": bỏ trống "" nếu bài không có ảnh.
-- "reactions": chỉ cần ghi loại cảm xúc > 0, các loại không ghi sẽ tự là 0.
+- "reactions" (dùng cho cả bài viết, bình luận gốc và reply): gồm 6 khóa:
+  "like" (👍) | "love" (❤️) | "haha" (😆) | "wow" (😮) | "sad" (😢) | "angry" (😡)
+  Chỉ cần ghi loại cảm xúc > 0, các loại không ghi sẽ tự là 0.
 - "comments": có thể bỏ qua hoàn toàn nếu bài viết không có bình luận.
 
 
@@ -178,6 +180,8 @@ Vị trí: /admin -> tab "Tạo phòng chat" -> bấm nút "Import JSON hàng lo
 Ghi chú Phần 3:
 - "room_type": dùng "group" cho nhóm nhiều người, hoặc "direct" cho chat riêng 1-1.
 - "pov_character": tùy chọn — nếu điền tên 1 nhân vật, mọi tin nhắn của nhân vật đó sẽ tự nằm bong bóng xanh bên phải (không cần ghi "is_right": true).
+- NỐI TIẾP PHÒNG CHAT CŨ: Nếu điền "title" TRÙNG TÊN với phòng chat đã tạo từ trước (và giữ tick ô "tự động nối tiếp tin nhắn"), web sẽ tự nối toàn bộ tin nhắn mới vào cuối phòng chat cũ đó thay vì tạo phòng trùng!
+  (Ngoài ra bạn có thể dùng nút "Nối tiếp phòng cũ" ngay trong tab Tạo phòng chat để chọn phòng và dán kịch bản nhanh.)
 
 
 ========================================================================
@@ -203,7 +207,7 @@ B. Kịch bản phòng chat (ô "Dán kịch bản hội thoại" ở chế đ�
 
 
 ========================================================================
-PHẦN 5: 3 QUY TẮC VÀNG ĐỂ KHÔNG BỊ LỖI CÚ PHÁP JSON
+PHẦN 5: 4 QUY TẮC VÀNG ĐỂ KHÔNG BỊ LỖI CÚ PHÁP JSON
 ========================================================================
 1. Mọi đoạn JSON phải mở bằng [ và đóng bằng ].
 2. Giữa các khối { ... } phải có dấu phẩy (,), NHƯNG khối { ... } cuối cùng trước dấu ] KHÔNG được có dấu phẩy.
