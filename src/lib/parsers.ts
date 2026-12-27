@@ -1,4 +1,10 @@
-import { Character, STORY_COLOR_PRESETS } from '@/types/database';
+import {
+  Character,
+  DEFAULT_REACTIONS,
+  ReactionKey,
+  ReactionsMap,
+  STORY_COLOR_PRESETS,
+} from '@/types/database';
 
 export interface ParseError {
   line: number;
@@ -374,4 +380,506 @@ export function parseCharacterImportJson(rawJson: string): {
 
 export function pickStoryColor(index: number): string {
   return STORY_COLOR_PRESETS[index % STORY_COLOR_PRESETS.length];
+}
+
+export interface ParsedImportComment {
+  characterId: string;
+  characterName: string;
+  content: string;
+  likesCount: number;
+  fakeTime: string;
+  replies: {
+    characterId: string;
+    characterName: string;
+    content: string;
+    likesCount: number;
+    fakeTime: string;
+  }[];
+}
+
+export interface ParsedImportPost {
+  characterId: string;
+  characterName: string;
+  content: string;
+  fakeTime: string;
+  imageUrl: string;
+  reactions: ReactionsMap;
+  comments: ParsedImportComment[];
+  totalComments: number;
+}
+
+export interface ParsedImportChatRoom {
+  title: string;
+  description: string;
+  roomType: 'group' | 'direct';
+  avatarUrl: string;
+  povCharacterId: string | null;
+  messages: {
+    messageType: 'text' | 'system' | 'timestamp';
+    characterId: string | null;
+    characterName: string | null;
+    content: string;
+    isRight: boolean;
+  }[];
+}
+
+function parseReactionsObject(raw: unknown): ReactionsMap {
+  const result: ReactionsMap = { ...DEFAULT_REACTIONS };
+  if (raw && typeof raw === 'object') {
+    const obj = raw as Record<string, unknown>;
+    (Object.keys(DEFAULT_REACTIONS) as ReactionKey[]).forEach((k) => {
+      const val = Number(obj[k]);
+      result[k] = Number.isFinite(val) && val >= 0 ? Math.floor(val) : 0;
+    });
+  }
+  return result;
+}
+
+export function parsePostsImportJson(
+  rawJson: string,
+  characters: Character[]
+): {
+  items: ParsedImportPost[];
+  errors: string[];
+  missingCharacters: string[];
+} {
+  const trimmed = rawJson.trim();
+  if (!trimmed) {
+    return { items: [], errors: [], missingCharacters: [] };
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(trimmed);
+  } catch (err) {
+    return {
+      items: [],
+      errors: [
+        `Lỗi cú pháp JSON: ${err instanceof Error ? err.message : 'Không thể đọc dữ liệu.'}`,
+      ],
+      missingCharacters: [],
+    };
+  }
+
+  if (!Array.isArray(parsed)) {
+    return {
+      items: [],
+      errors: ['Dữ liệu JSON phải là một mảng danh sách bài viết (bắt đầu bằng [ và kết thúc bằng ]).'],
+      missingCharacters: [],
+    };
+  }
+
+  if (parsed.length === 0) {
+    return {
+      items: [],
+      errors: ['Mảng JSON đang trống, chưa có bài viết nào.'],
+      missingCharacters: [],
+    };
+  }
+
+  const lookup = buildCharacterLookup(characters);
+  const items: ParsedImportPost[] = [];
+  const errors: string[] = [];
+  const missingSet = new Set<string>();
+
+  parsed.forEach((row, idx) => {
+    const postNum = idx + 1;
+    if (!row || typeof row !== 'object') {
+      errors.push(`Bài viết #${postNum}: không phải là đối tượng JSON hợp lệ.`);
+      return;
+    }
+
+    const obj = row as Record<string, unknown>;
+    const authorName = String(obj.author ?? obj.character ?? obj.name ?? '').trim();
+    const content = String(obj.content ?? '').trim();
+    const fakeTime = String(obj.fake_time ?? obj.time ?? 'Vừa xong').trim() || 'Vừa xong';
+    const imageUrl = String(obj.image_url ?? obj.image ?? '').trim();
+    const reactions = parseReactionsObject(obj.reactions);
+
+    if (!authorName) {
+      errors.push(`Bài viết #${postNum}: thiếu tên nhân vật đăng bài ("author").`);
+      return;
+    }
+
+    const matchedAuthor = lookup.get(normalizeName(authorName));
+    if (!matchedAuthor) {
+      missingSet.add(authorName);
+      errors.push(`Bài viết #${postNum}: nhân vật "${authorName}" chưa tồn tại trong hệ thống.`);
+    }
+
+    if (!content) {
+      errors.push(`Bài viết #${postNum}: thiếu nội dung bài viết ("content").`);
+      return;
+    }
+
+    const comments: ParsedImportComment[] = [];
+    let totalComments = 0;
+
+    if (typeof obj.comments === 'string' && obj.comments.trim()) {
+      const scriptParsed = parseCommentScript(obj.comments, characters);
+      scriptParsed.missingCharacters.forEach((m) => missingSet.add(m));
+      scriptParsed.errors.forEach((e) =>
+        errors.push(`Bài viết #${postNum} (bình luận dòng ${e.line}): ${e.message}`)
+      );
+
+      let currentRoot: ParsedImportComment | null = null;
+      for (const item of scriptParsed.items) {
+        if (!item.isReply) {
+          currentRoot = {
+            characterId: item.characterId,
+            characterName: item.characterName,
+            content: item.content,
+            likesCount: item.likesCount,
+            fakeTime: item.fakeTime,
+            replies: [],
+          };
+          comments.push(currentRoot);
+          totalComments++;
+        } else if (currentRoot) {
+          currentRoot.replies.push({
+            characterId: item.characterId,
+            characterName: item.characterName,
+            content: item.content,
+            likesCount: item.likesCount,
+            fakeTime: item.fakeTime,
+          });
+          totalComments++;
+        }
+      }
+    } else if (Array.isArray(obj.comments)) {
+      obj.comments.forEach((cRaw, cIdx) => {
+        const cNum = cIdx + 1;
+        if (!cRaw || typeof cRaw !== 'object') {
+          errors.push(`Bài viết #${postNum} - Bình luận #${cNum}: sai định dạng đối tượng.`);
+          return;
+        }
+        const cObj = cRaw as Record<string, unknown>;
+        const cAuthor = String(cObj.author ?? cObj.character ?? cObj.name ?? '').trim();
+        const cContent = String(cObj.content ?? '').trim();
+        const cLikes = Math.max(0, Math.floor(Number(cObj.likes ?? cObj.likes_count ?? 0) || 0));
+        const cTime = String(cObj.fake_time ?? cObj.time ?? 'Vừa xong').trim() || 'Vừa xong';
+
+        if (!cAuthor) {
+          errors.push(`Bài viết #${postNum} - Bình luận #${cNum}: thiếu tên nhân vật ("author").`);
+          return;
+        }
+        const matchedCmtChar = lookup.get(normalizeName(cAuthor));
+        if (!matchedCmtChar) {
+          missingSet.add(cAuthor);
+          errors.push(`Bài viết #${postNum} - Bình luận #${cNum}: nhân vật "${cAuthor}" chưa tồn tại.`);
+        }
+        if (!cContent) {
+          errors.push(`Bài viết #${postNum} - Bình luận #${cNum}: thiếu nội dung ("content").`);
+          return;
+        }
+
+        const replies: ParsedImportComment['replies'] = [];
+        if (Array.isArray(cObj.replies)) {
+          cObj.replies.forEach((rRaw, rIdx) => {
+            const rNum = rIdx + 1;
+            if (!rRaw || typeof rRaw !== 'object') {
+              errors.push(
+                `Bài viết #${postNum} - Bình luận #${cNum} - Reply #${rNum}: sai định dạng đối tượng.`
+              );
+              return;
+            }
+            const rObj = rRaw as Record<string, unknown>;
+            const rAuthor = String(rObj.author ?? rObj.character ?? rObj.name ?? '').trim();
+            const rContent = String(rObj.content ?? '').trim();
+            const rLikes = Math.max(0, Math.floor(Number(rObj.likes ?? rObj.likes_count ?? 0) || 0));
+            const rTime = String(rObj.fake_time ?? rObj.time ?? 'Vừa xong').trim() || 'Vừa xong';
+
+            if (!rAuthor) {
+              errors.push(
+                `Bài viết #${postNum} - Bình luận #${cNum} - Reply #${rNum}: thiếu tên nhân vật ("author").`
+              );
+              return;
+            }
+            const matchedReplyChar = lookup.get(normalizeName(rAuthor));
+            if (!matchedReplyChar) {
+              missingSet.add(rAuthor);
+              errors.push(
+                `Bài viết #${postNum} - Bình luận #${cNum} - Reply #${rNum}: nhân vật "${rAuthor}" chưa tồn tại.`
+              );
+            }
+            if (!rContent) {
+              errors.push(
+                `Bài viết #${postNum} - Bình luận #${cNum} - Reply #${rNum}: thiếu nội dung ("content").`
+              );
+              return;
+            }
+
+            if (matchedReplyChar) {
+              replies.push({
+                characterId: matchedReplyChar.id,
+                characterName: matchedReplyChar.name,
+                content: rContent,
+                likesCount: rLikes,
+                fakeTime: rTime,
+              });
+              totalComments++;
+            }
+          });
+        }
+
+        if (matchedCmtChar) {
+          comments.push({
+            characterId: matchedCmtChar.id,
+            characterName: matchedCmtChar.name,
+            content: cContent,
+            likesCount: cLikes,
+            fakeTime: cTime,
+            replies,
+          });
+          totalComments++;
+        }
+      });
+    }
+
+    if (matchedAuthor) {
+      items.push({
+        characterId: matchedAuthor.id,
+        characterName: matchedAuthor.name,
+        content,
+        fakeTime,
+        imageUrl,
+        reactions,
+        comments,
+        totalComments,
+      });
+    }
+  });
+
+  return {
+    items,
+    errors,
+    missingCharacters: Array.from(missingSet),
+  };
+}
+
+export function parseChatRoomsImportJson(
+  rawJson: string,
+  characters: Character[]
+): {
+  items: ParsedImportChatRoom[];
+  errors: string[];
+  missingCharacters: string[];
+} {
+  const trimmed = rawJson.trim();
+  if (!trimmed) {
+    return { items: [], errors: [], missingCharacters: [] };
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(trimmed);
+  } catch (err) {
+    return {
+      items: [],
+      errors: [
+        `Lỗi cú pháp JSON: ${err instanceof Error ? err.message : 'Không thể đọc dữ liệu.'}`,
+      ],
+      missingCharacters: [],
+    };
+  }
+
+  if (!Array.isArray(parsed)) {
+    return {
+      items: [],
+      errors: ['Dữ liệu JSON phải là một mảng danh sách phòng chat (bắt đầu bằng [ và kết thúc bằng ]).'],
+      missingCharacters: [],
+    };
+  }
+
+  if (parsed.length === 0) {
+    return {
+      items: [],
+      errors: ['Mảng JSON đang trống, chưa có phòng chat nào.'],
+      missingCharacters: [],
+    };
+  }
+
+  const lookup = buildCharacterLookup(characters);
+  const items: ParsedImportChatRoom[] = [];
+  const errors: string[] = [];
+  const missingSet = new Set<string>();
+
+  parsed.forEach((row, idx) => {
+    const roomNum = idx + 1;
+    if (!row || typeof row !== 'object') {
+      errors.push(`Phòng chat #${roomNum}: không phải là đối tượng JSON hợp lệ.`);
+      return;
+    }
+
+    const obj = row as Record<string, unknown>;
+    const title = String(obj.title ?? obj.name ?? '').trim();
+    const description = String(obj.description ?? '').trim();
+    const rawType = String(obj.room_type ?? obj.type ?? 'group').trim().toLowerCase();
+    const roomType: 'group' | 'direct' = rawType === 'direct' ? 'direct' : 'group';
+    const avatarUrl = String(obj.avatar_url ?? obj.avatar ?? '').trim();
+    const povName = String(obj.pov_character ?? obj.pov ?? '').trim();
+
+    if (!title) {
+      errors.push(`Phòng chat #${roomNum}: thiếu tên phòng chat ("title").`);
+      return;
+    }
+
+    let povCharacterId: string | null = null;
+    if (povName) {
+      const matchedPov = lookup.get(normalizeName(povName));
+      if (!matchedPov) {
+        missingSet.add(povName);
+        errors.push(
+          `Phòng chat #${roomNum} ("${title}"): nhân vật góc nhìn phải "${povName}" chưa tồn tại.`
+        );
+      } else {
+        povCharacterId = matchedPov.id;
+      }
+    }
+
+    const messages: ParsedImportChatRoom['messages'] = [];
+
+    if (typeof obj.messages === 'string' && obj.messages.trim()) {
+      const scriptRes = parseChatScript(obj.messages, characters, povCharacterId);
+      scriptRes.missingCharacters.forEach((m) => missingSet.add(m));
+      scriptRes.errors.forEach((e) =>
+        errors.push(`Phòng chat #${roomNum} ("${title}") dòng ${e.line}: ${e.message}`)
+      );
+      scriptRes.messages.forEach((m) => {
+        messages.push({
+          messageType: m.messageType,
+          characterId: m.characterId,
+          characterName: m.characterName,
+          content: m.content,
+          isRight: m.isRight,
+        });
+      });
+    } else if (Array.isArray(obj.messages)) {
+      const allStrings = obj.messages.every((m) => typeof m === 'string');
+      if (allStrings) {
+        const scriptRes = parseChatScript(
+          (obj.messages as string[]).join('\n'),
+          characters,
+          povCharacterId
+        );
+        scriptRes.missingCharacters.forEach((m) => missingSet.add(m));
+        scriptRes.errors.forEach((e) =>
+          errors.push(`Phòng chat #${roomNum} ("${title}") dòng ${e.line}: ${e.message}`)
+        );
+        scriptRes.messages.forEach((m) => {
+          messages.push({
+            messageType: m.messageType,
+            characterId: m.characterId,
+            characterName: m.characterName,
+            content: m.content,
+            isRight: m.isRight,
+          });
+        });
+      } else {
+        obj.messages.forEach((mRaw, mIdx) => {
+          const msgNum = mIdx + 1;
+          if (typeof mRaw === 'string') {
+            const lineRes = parseChatScript(mRaw, characters, povCharacterId);
+            lineRes.missingCharacters.forEach((m) => missingSet.add(m));
+            lineRes.errors.forEach((e) =>
+              errors.push(`Phòng chat #${roomNum} ("${title}") tin #${msgNum}: ${e.message}`)
+            );
+            lineRes.messages.forEach((m) =>
+              messages.push({
+                messageType: m.messageType,
+                characterId: m.characterId,
+                characterName: m.characterName,
+                content: m.content,
+                isRight: m.isRight,
+              })
+            );
+            return;
+          }
+
+          if (!mRaw || typeof mRaw !== 'object') {
+            errors.push(`Phòng chat #${roomNum} ("${title}") tin #${msgNum}: sai định dạng.`);
+            return;
+          }
+
+          const mObj = mRaw as Record<string, unknown>;
+          const mTypeRaw = String(mObj.type ?? mObj.message_type ?? 'text')
+            .trim()
+            .toLowerCase();
+          const mContent = String(mObj.content ?? '').trim();
+
+          if (!mContent) {
+            errors.push(`Phòng chat #${roomNum} ("${title}") tin #${msgNum}: thiếu nội dung ("content").`);
+            return;
+          }
+
+          if (mTypeRaw === 'system' || mTypeRaw === 'timestamp') {
+            messages.push({
+              messageType: mTypeRaw,
+              characterId: null,
+              characterName: null,
+              content: mContent,
+              isRight: false,
+            });
+            return;
+          }
+
+          const senderName = String(
+            mObj.author ?? mObj.character ?? mObj.sender ?? mObj.name ?? ''
+          ).trim();
+          if (!senderName) {
+            errors.push(
+              `Phòng chat #${roomNum} ("${title}") tin #${msgNum}: thiếu tên nhân vật ("author").`
+            );
+            return;
+          }
+
+          const matchedSender = lookup.get(normalizeName(senderName));
+          if (!matchedSender) {
+            missingSet.add(senderName);
+            errors.push(
+              `Phòng chat #${roomNum} ("${title}") tin #${msgNum}: nhân vật "${senderName}" chưa tồn tại.`
+            );
+            return;
+          }
+
+          const explicitRight = mObj.is_right ?? mObj.right;
+          const isRight =
+            typeof explicitRight === 'boolean'
+              ? explicitRight
+              : Boolean(povCharacterId) && matchedSender.id === povCharacterId;
+
+          messages.push({
+            messageType: 'text',
+            characterId: matchedSender.id,
+            characterName: matchedSender.name,
+            content: mContent,
+            isRight,
+          });
+        });
+      }
+    } else {
+      errors.push(`Phòng chat #${roomNum} ("${title}"): thiếu danh sách tin nhắn ("messages").`);
+      return;
+    }
+
+    if (messages.length === 0) {
+      errors.push(`Phòng chat #${roomNum} ("${title}"): chưa có tin nhắn nào.`);
+      return;
+    }
+
+    items.push({
+      title,
+      description,
+      roomType,
+      avatarUrl,
+      povCharacterId,
+      messages,
+    });
+  });
+
+  return {
+    items,
+    errors,
+    missingCharacters: Array.from(missingSet),
+  };
 }
