@@ -12,6 +12,7 @@ import {
   Search,
   Sparkles,
   X,
+  ArrowLeftRight,
 } from 'lucide-react';
 import {
   CharacterWithStory,
@@ -40,6 +41,7 @@ export function ChatTab({ rooms, onSelectCharacter }: ChatTabProps) {
   const [revealedCount, setRevealedCount] = useState(1);
   const [showMembers, setShowMembers] = useState(false);
   const [lightboxImageUrl, setLightboxImageUrl] = useState<string | null>(null);
+  const [flipDirectPov, setFlipDirectPov] = useState(false);
 
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
 
@@ -106,6 +108,7 @@ export function ChatTab({ rooms, onSelectCharacter }: ChatTabProps) {
     setMobileShowChat(true);
     setRevealedCount(1);
     setShowMembers(false);
+    setFlipDirectPov(false);
   };
 
   const handleToggleTapMode = () => {
@@ -287,8 +290,24 @@ export function ChatTab({ rooms, onSelectCharacter }: ChatTabProps) {
                   </div>
                 </div>
 
-                {/* Header Right Actions: Thành viên + Chạm từng tin */}
+                {/* Header Right Actions: Đổi POV (1-1) + Thành viên + Chạm từng tin */}
                 <div className="flex items-center gap-1.5 shrink-0">
+                  {activeRoom.room_type === 'direct' && roomMembers.length === 2 && (
+                    <button
+                      type="button"
+                      onClick={() => setFlipDirectPov((v) => !v)}
+                      className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-full text-xs font-semibold transition-all cursor-pointer ${
+                        flipDirectPov
+                          ? 'bg-[#E7F3FF] text-[#1877F2] dark:bg-[#1877F2]/25 dark:text-[#66A6FF]'
+                          : 'bg-[#F0F2F5] dark:bg-[#3A3B3C] text-[#050505] dark:text-[#E4E6EB] hover:bg-[#E4E6EB] dark:hover:bg-[#4E4F50]'
+                      }`}
+                      title="Đổi góc nhìn trái/phải của cuộc trò chuyện 1-1"
+                    >
+                      <ArrowLeftRight className="w-3.5 h-3.5" />
+                      <span className="hidden lg:inline">Đổi POV</span>
+                    </button>
+                  )}
+
                   <button
                     type="button"
                     onClick={() => setShowMembers((v) => !v)}
@@ -328,12 +347,6 @@ export function ChatTab({ rooms, onSelectCharacter }: ChatTabProps) {
               >
                 {visibleMessages.map((msg, idx) => {
                   const prevMsg = idx > 0 ? visibleMessages[idx - 1] : null;
-                  const sameSenderAsPrev =
-                    prevMsg &&
-                    prevMsg.message_type === 'text' &&
-                    msg.message_type === 'text' &&
-                    prevMsg.character_id === msg.character_id &&
-                    prevMsg.is_right === msg.is_right;
 
                   if (msg.message_type === 'timestamp') {
                     return (
@@ -361,15 +374,34 @@ export function ChatTab({ rooms, onSelectCharacter }: ChatTabProps) {
                     );
                   }
 
+                  const isDirectFlipped =
+                    activeRoom.room_type === 'direct' &&
+                    roomMembers.length === 2 &&
+                    flipDirectPov;
+                  const effectiveIsRight = isDirectFlipped ? !msg.is_right : msg.is_right;
+                  const prevEffectiveIsRight =
+                    prevMsg && prevMsg.message_type === 'text'
+                      ? isDirectFlipped
+                        ? !prevMsg.is_right
+                        : prevMsg.is_right
+                      : false;
+
+                  const prevMsgSameSide =
+                    prevMsg &&
+                    prevMsg.message_type === 'text' &&
+                    msg.message_type === 'text' &&
+                    prevMsg.character_id === msg.character_id &&
+                    prevEffectiveIsRight === effectiveIsRight;
+
                   const media = extractChatMessageMedia(msg.content);
 
-                  if (msg.is_right) {
+                  if (effectiveIsRight) {
                     return (
                       <div
                         key={msg.id}
                         className="flex flex-col items-end gap-1 animate-msg-in"
                       >
-                        {!sameSenderAsPrev && msg.character && (
+                        {!prevMsgSameSide && msg.character && (
                           <button
                             type="button"
                             onClick={(e) => {
@@ -415,7 +447,7 @@ export function ChatTab({ rooms, onSelectCharacter }: ChatTabProps) {
                       className="flex items-end gap-2 animate-msg-in"
                     >
                       <div className="w-8 shrink-0">
-                        {!sameSenderAsPrev ? (
+                        {!prevMsgSameSide ? (
                           <CharacterAvatar
                             character={msg.character}
                             size="sm"
@@ -429,7 +461,7 @@ export function ChatTab({ rooms, onSelectCharacter }: ChatTabProps) {
                       </div>
 
                       <div className="max-w-[80%] sm:max-w-[70%] flex flex-col items-start gap-1">
-                        {!sameSenderAsPrev && msg.character && (
+                        {!prevMsgSameSide && msg.character && (
                           <button
                             type="button"
                             onClick={(e) => {

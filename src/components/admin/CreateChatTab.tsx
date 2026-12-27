@@ -30,6 +30,17 @@ function normalizeTitle(t: string): string {
   return t.normalize('NFC').trim().replace(/\s+/g, ' ').toLowerCase();
 }
 
+function getDirectPairKey(
+  roomType: 'group' | 'direct',
+  characterIds: (string | null | undefined)[]
+): string | null {
+  if (roomType !== 'direct') return null;
+  const unique = Array.from(
+    new Set(characterIds.filter((id): id is string => Boolean(id)))
+  ).sort();
+  return unique.length === 2 ? unique.join('::') : null;
+}
+
 export function CreateChatTab({ characters, rooms, onCreated }: CreateChatTabProps) {
   const [mode, setMode] = useState<'single' | 'append' | 'json'>('single');
 
@@ -40,6 +51,7 @@ export function CreateChatTab({ characters, rooms, onCreated }: CreateChatTabPro
   const [avatarUrl, setAvatarUrl] = useState('');
   const [povCharacterId, setPovCharacterId] = useState('');
   const [script, setScript] = useState('');
+  const [autoMergeSingleDirect, setAutoMergeSingleDirect] = useState(true);
 
   // Append to existing room state
   const [appendRoomId, setAppendRoomId] = useState(rooms[0]?.id ?? '');
@@ -78,10 +90,32 @@ export function CreateChatTab({ characters, rooms, onCreated }: CreateChatTabPro
     return map;
   }, [rooms]);
 
+  const existingDirectRoomsByPair = useMemo(() => {
+    const map = new Map<string, ChatRoomWithMessages>();
+    for (const r of rooms) {
+      const pairKey = getDirectPairKey(r.room_type, [
+        r.pov_character_id,
+        ...r.messages.map((m) => m.character_id),
+      ]);
+      if (pairKey && !map.has(pairKey)) {
+        map.set(pairKey, r);
+      }
+    }
+    return map;
+  }, [rooms]);
+
   const parsedSingle = useMemo(
     () => parseChatScript(script, characters, povCharacterId || null),
     [script, characters, povCharacterId]
   );
+
+  const matchedExistingDirectForSingle = useMemo(() => {
+    const pairKey = getDirectPairKey(roomType, [
+      povCharacterId || null,
+      ...parsedSingle.messages.map((m) => m.characterId),
+    ]);
+    return pairKey ? existingDirectRoomsByPair.get(pairKey) ?? null : null;
+  }, [roomType, povCharacterId, parsedSingle.messages, existingDirectRoomsByPair]);
 
   const parsedAppend = useMemo(
     () => parseChatScript(appendScript, characters, effectiveAppendPovId),
@@ -137,7 +171,10 @@ export function CreateChatTab({ characters, rooms, onCreated }: CreateChatTabPro
     e.preventDefault();
     setStatusMessage(null);
 
-    if (!title.trim()) {
+    const willAppendToExistingDirect =
+      autoMergeSingleDirect && Boolean(matchedExistingDirectForSingle);
+
+    if (!willAppendToExistingDirect && !title.trim()) {
       setStatusMessage({ type: 'error', text: 'Vui lòng nhập tên phòng chat.' });
       return;
     }
@@ -160,29 +197,44 @@ export function CreateChatTab({ characters, rooms, onCreated }: CreateChatTabPro
 
     setSubmitting(true);
     try {
-      const { data: roomData, error: roomError } = await supabase
-        .from('chat_rooms')
-        .insert({
-          title: title.trim(),
-          description: description.trim(),
-          room_type: roomType,
-          pov_character_id: povCharacterId || null,
-          avatar_url: avatarUrl.trim(),
-        })
-        .select('id')
-        .single();
+      let targetRoomId: string;
+      let startOrder = 0;
+      let finalRoomTitle = title.trim();
 
-      if (roomError || !roomData) {
-        throw roomError ?? new Error('Không thể tạo phòng chat.');
+      if (willAppendToExistingDirect && matchedExistingDirectForSingle) {
+        targetRoomId = matchedExistingDirectForSingle.id;
+        finalRoomTitle = matchedExistingDirectForSingle.title;
+        const maxOrder = matchedExistingDirectForSingle.messages.reduce(
+          (max, m) => Math.max(max, m.sort_order),
+          -1
+        );
+        startOrder = Math.max(maxOrder + 1, matchedExistingDirectForSingle.messages.length);
+      } else {
+        const { data: roomData, error: roomError } = await supabase
+          .from('chat_rooms')
+          .insert({
+            title: title.trim(),
+            description: description.trim(),
+            room_type: roomType,
+            pov_character_id: povCharacterId || null,
+            avatar_url: avatarUrl.trim(),
+          })
+          .select('id')
+          .single();
+
+        if (roomError || !roomData) {
+          throw roomError ?? new Error('Không thể tạo phòng chat.');
+        }
+        targetRoomId = roomData.id;
       }
 
       const messageRows = parsedSingle.messages.map((msg, idx) => ({
-        room_id: roomData.id,
+        room_id: targetRoomId,
         character_id: msg.characterId,
         message_type: msg.messageType,
         content: msg.content,
         is_right: msg.isRight,
-        sort_order: idx,
+        sort_order: startOrder + idx,
       }));
 
       const { error: msgError } = await supabase
@@ -191,7 +243,6 @@ export function CreateChatTab({ characters, rooms, onCreated }: CreateChatTabPro
 
       if (msgError) throw msgError;
 
-      const createdTitle = title.trim();
       setTitle('');
       setDescription('');
       setAvatarUrl('');
@@ -199,7 +250,9 @@ export function CreateChatTab({ characters, rooms, onCreated }: CreateChatTabPro
       setScript('');
       setStatusMessage({
         type: 'success',
-        text: `Đã tạo phòng chat "${createdTitle}" với ${messageRows.length} tin nhắn!`,
+        text: willAppendToExistingDirect
+          ? `Đã giữ cùng đoạn chat 1-1 "${finalRoomTitle}" và nối thêm ${messageRows.length} tin nhắn mới!`
+          : `Đã tạo phòng chat "${finalRoomTitle}" với ${messageRows.length} tin nhắn!`,
       });
       await onCreated();
     } catch (err) {
@@ -295,19 +348,41 @@ export function CreateChatTab({ characters, rooms, onCreated }: CreateChatTabPro
       let appendedCount = 0;
       let totalMessages = 0;
 
-      // Track live next sort_order per roomId (in case same room appears twice in 1 JSON batch)
-      const roomCursorMap = new Map<string, { id: string; nextOrder: number }>();
+      // Track live next sort_order per roomId (supports merging by title AND by 1-1 character pair!)
+      const cursorByRoomId = new Map<string, { id: string; title: string; nextOrder: number }>();
+      const roomIdByTitle = new Map<string, string>();
+      const roomIdByDirectPair = new Map<string, string>();
+
       for (const existing of rooms) {
         const maxOrder = existing.messages.reduce((m, msg) => Math.max(m, msg.sort_order), -1);
-        roomCursorMap.set(normalizeTitle(existing.title), {
+        cursorByRoomId.set(existing.id, {
           id: existing.id,
+          title: existing.title,
           nextOrder: Math.max(maxOrder + 1, existing.messages.length),
         });
+        roomIdByTitle.set(normalizeTitle(existing.title), existing.id);
+
+        const pairKey = getDirectPairKey(existing.room_type, [
+          existing.pov_character_id,
+          ...existing.messages.map((m) => m.character_id),
+        ]);
+        if (pairKey && !roomIdByDirectPair.has(pairKey)) {
+          roomIdByDirectPair.set(pairKey, existing.id);
+        }
       }
 
       for (const room of parsedBulkRooms.items) {
         const normTitle = normalizeTitle(room.title);
-        const existingCursor = mergeExistingByTitle ? roomCursorMap.get(normTitle) : undefined;
+        const directPairKey = getDirectPairKey(room.roomType, [
+          room.povCharacterId,
+          ...room.messages.map((m) => m.characterId),
+        ]);
+
+        const matchedId = mergeExistingByTitle
+          ? roomIdByTitle.get(normTitle) ??
+            (directPairKey ? roomIdByDirectPair.get(directPairKey) : undefined)
+          : undefined;
+        const existingCursor = matchedId ? cursorByRoomId.get(matchedId) : undefined;
 
         let targetRoomId: string;
         let startOrder = 0;
@@ -350,10 +425,15 @@ export function CreateChatTab({ characters, rooms, onCreated }: CreateChatTabPro
         if (msgError) throw msgError;
 
         totalMessages += msgRows.length;
-        roomCursorMap.set(normTitle, {
+        cursorByRoomId.set(targetRoomId, {
           id: targetRoomId,
+          title: existingCursor?.title ?? room.title,
           nextOrder: startOrder + msgRows.length,
         });
+        roomIdByTitle.set(normTitle, targetRoomId);
+        if (directPairKey && !roomIdByDirectPair.has(directPairKey)) {
+          roomIdByDirectPair.set(directPairKey, targetRoomId);
+        }
       }
 
       setJsonInput('');
@@ -700,6 +780,23 @@ export function CreateChatTab({ characters, rooms, onCreated }: CreateChatTabPro
                 </div>
               </div>
 
+              {matchedExistingDirectForSingle && (
+                <div className="p-3 rounded-xl bg-[#E7F3FF] dark:bg-[#1877F2]/20 border border-[#1877F2]/30 space-y-2">
+                  <p className="text-xs font-semibold text-[#1877F2] dark:text-[#66A6FF]">
+                    Phát hiện đã có phòng chat 1-1 giữa 2 nhân vật này: &ldquo;{matchedExistingDirectForSingle.title}&rdquo; ({matchedExistingDirectForSingle.messages.length} tin)
+                  </p>
+                  <label className="inline-flex items-center gap-2 text-xs text-[#050505] dark:text-[#E4E6EB] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={autoMergeSingleDirect}
+                      onChange={(e) => setAutoMergeSingleDirect(e.target.checked)}
+                      className="w-4 h-4 accent-[#1877F2] rounded"
+                    />
+                    <span>Giữ nguyên cùng 1 đoạn chat 1-1 này và nối tiếp tin mới (dù đổi góc nhìn POV)</span>
+                  </label>
+                </div>
+              )}
+
               {renderCheatsheet()}
 
               <div className="space-y-1.5">
@@ -921,7 +1018,8 @@ export function CreateChatTab({ characters, rooms, onCreated }: CreateChatTabPro
               className="w-4 h-4 accent-[#1877F2] rounded"
             />
             <span>
-              Nếu trùng tên phòng đã có → <strong>tự động nối tiếp tin nhắn vào cuối phòng đó</strong> (không tạo phòng trùng)
+              Nếu trùng tên phòng <strong>hoặc trùng cặp nhân vật chat 1-1 (dù đổi tên hay đổi POV)</strong> →{' '}
+              <strong>tự động nối tiếp tin nhắn vào cùng 1 phòng cũ</strong>
             </span>
           </label>
 
@@ -973,8 +1071,18 @@ export function CreateChatTab({ characters, rooms, onCreated }: CreateChatTabPro
               </p>
               <div className="max-h-44 overflow-y-auto space-y-1.5">
                 {parsedBulkRooms.items.map((r, idx) => {
-                  const willAppend =
-                    mergeExistingByTitle && existingRoomsByTitle.has(normalizeTitle(r.title));
+                  const directPairKey = getDirectPairKey(r.roomType, [
+                    r.povCharacterId,
+                    ...r.messages.map((m) => m.characterId),
+                  ]);
+                  const matchedByTitle = existingRoomsByTitle.get(normalizeTitle(r.title));
+                  const matchedByPair = directPairKey
+                    ? existingDirectRoomsByPair.get(directPairKey)
+                    : undefined;
+                  const matchedRoom = mergeExistingByTitle
+                    ? matchedByTitle ?? matchedByPair
+                    : undefined;
+                  const willAppend = Boolean(matchedRoom);
                   return (
                     <div
                       key={idx}
@@ -991,7 +1099,9 @@ export function CreateChatTab({ characters, rooms, onCreated }: CreateChatTabPro
                           {willAppend ? '➕ Nối phòng cũ' : '✨ Tạo mới'}
                         </span>
                         <span className="font-semibold text-[#050505] dark:text-[#E4E6EB] truncate">
-                          {r.title}
+                          {matchedRoom && matchedRoom.title !== r.title
+                            ? `${matchedRoom.title} (gộp từ "${r.title}")`
+                            : r.title}
                         </span>
                       </div>
                       <span className="shrink-0 text-[11px] font-semibold text-[#1877F2]">
