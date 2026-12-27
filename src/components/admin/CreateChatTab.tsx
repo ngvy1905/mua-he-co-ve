@@ -41,6 +41,66 @@ function getDirectPairKey(
   return unique.length === 2 ? unique.join('::') : null;
 }
 
+function getCanonicalRightCharId(room: ChatRoomWithMessages): string | null {
+  if (room.pov_character_id) return room.pov_character_id;
+  const firstRight = room.messages.find(
+    (m) => m.message_type === 'text' && m.is_right && m.character_id
+  );
+  return firstRight?.character_id ?? null;
+}
+
+interface SimpleMsgRow {
+  messageType: 'text' | 'system' | 'timestamp';
+  characterId: string | null;
+  content: string;
+  isRight: boolean;
+}
+
+function prepareMessagesForAppend(
+  incoming: SimpleMsgRow[],
+  options: {
+    roomType: 'group' | 'direct';
+    canonicalRightCharId: string | null;
+    addConversationDivider: boolean;
+  }
+): SimpleMsgRow[] {
+  const aligned = incoming.map((m) => {
+    if (
+      options.roomType === 'direct' &&
+      options.canonicalRightCharId &&
+      m.messageType === 'text' &&
+      m.characterId
+    ) {
+      return { ...m, isRight: m.characterId === options.canonicalRightCharId };
+    }
+    return { ...m };
+  });
+
+  if (!options.addConversationDivider || aligned.length === 0) {
+    return aligned;
+  }
+
+  const first = aligned[0];
+  if (first.messageType === 'timestamp') {
+    const label = first.content.replace(/^---::/, '').trim();
+    aligned[0] = {
+      ...first,
+      content: label && label !== '---' ? `---::${label}` : '---',
+    };
+    return aligned;
+  }
+
+  return [
+    {
+      messageType: 'timestamp',
+      characterId: null,
+      content: '---',
+      isRight: false,
+    },
+    ...aligned,
+  ];
+}
+
 export function CreateChatTab({ characters, rooms, onCreated }: CreateChatTabProps) {
   const [mode, setMode] = useState<'single' | 'append' | 'json'>('single');
 
@@ -228,7 +288,15 @@ export function CreateChatTab({ characters, rooms, onCreated }: CreateChatTabPro
         targetRoomId = roomData.id;
       }
 
-      const messageRows = parsedSingle.messages.map((msg, idx) => ({
+      const preparedMessages = willAppendToExistingDirect && matchedExistingDirectForSingle
+        ? prepareMessagesForAppend(parsedSingle.messages, {
+            roomType: 'direct',
+            canonicalRightCharId: getCanonicalRightCharId(matchedExistingDirectForSingle),
+            addConversationDivider: matchedExistingDirectForSingle.messages.length > 0,
+          })
+        : parsedSingle.messages;
+
+      const messageRows = preparedMessages.map((msg, idx) => ({
         room_id: targetRoomId,
         character_id: msg.characterId,
         message_type: msg.messageType,
@@ -301,7 +369,13 @@ export function CreateChatTab({ characters, rooms, onCreated }: CreateChatTabPro
       );
       const startOrder = Math.max(currentMaxOrder + 1, selectedAppendRoom.messages.length);
 
-      const messageRows = parsedAppend.messages.map((msg, idx) => ({
+      const preparedAppendMessages = prepareMessagesForAppend(parsedAppend.messages, {
+        roomType: selectedAppendRoom.room_type,
+        canonicalRightCharId: getCanonicalRightCharId(selectedAppendRoom),
+        addConversationDivider: selectedAppendRoom.messages.length > 0,
+      });
+
+      const messageRows = preparedAppendMessages.map((msg, idx) => ({
         room_id: selectedAppendRoom.id,
         character_id: msg.characterId,
         message_type: msg.messageType,
@@ -348,8 +422,18 @@ export function CreateChatTab({ characters, rooms, onCreated }: CreateChatTabPro
       let appendedCount = 0;
       let totalMessages = 0;
 
-      // Track live next sort_order per roomId (supports merging by title AND by 1-1 character pair!)
-      const cursorByRoomId = new Map<string, { id: string; title: string; nextOrder: number }>();
+      // Track live next sort_order & canonical right character per roomId (supports merging by title AND by 1-1 character pair!)
+      const cursorByRoomId = new Map<
+        string,
+        {
+          id: string;
+          title: string;
+          roomType: 'group' | 'direct';
+          canonicalRightCharId: string | null;
+          nextOrder: number;
+          hasMessages: boolean;
+        }
+      >();
       const roomIdByTitle = new Map<string, string>();
       const roomIdByDirectPair = new Map<string, string>();
 
@@ -358,7 +442,10 @@ export function CreateChatTab({ characters, rooms, onCreated }: CreateChatTabPro
         cursorByRoomId.set(existing.id, {
           id: existing.id,
           title: existing.title,
+          roomType: existing.room_type,
+          canonicalRightCharId: getCanonicalRightCharId(existing),
           nextOrder: Math.max(maxOrder + 1, existing.messages.length),
+          hasMessages: existing.messages.length > 0,
         });
         roomIdByTitle.set(normalizeTitle(existing.title), existing.id);
 
@@ -386,10 +473,21 @@ export function CreateChatTab({ characters, rooms, onCreated }: CreateChatTabPro
 
         let targetRoomId: string;
         let startOrder = 0;
+        let targetRoomType: 'group' | 'direct' = room.roomType;
+        let canonicalRightCharId: string | null =
+          room.povCharacterId ??
+          room.messages.find((m) => m.messageType === 'text' && m.isRight && m.characterId)
+            ?.characterId ??
+          null;
+        let shouldAddDivider = false;
 
         if (existingCursor) {
           targetRoomId = existingCursor.id;
           startOrder = existingCursor.nextOrder;
+          targetRoomType = existingCursor.roomType;
+          canonicalRightCharId =
+            existingCursor.canonicalRightCharId ?? canonicalRightCharId;
+          shouldAddDivider = existingCursor.hasMessages;
           appendedCount++;
         } else {
           const { data: roomData, error: roomError } = await supabase
@@ -412,7 +510,13 @@ export function CreateChatTab({ characters, rooms, onCreated }: CreateChatTabPro
           createdCount++;
         }
 
-        const msgRows = room.messages.map((m, idx) => ({
+        const preparedMsgs = prepareMessagesForAppend(room.messages, {
+          roomType: targetRoomType,
+          canonicalRightCharId,
+          addConversationDivider: shouldAddDivider,
+        });
+
+        const msgRows = preparedMsgs.map((m, idx) => ({
           room_id: targetRoomId,
           character_id: m.characterId,
           message_type: m.messageType,
@@ -428,7 +532,10 @@ export function CreateChatTab({ characters, rooms, onCreated }: CreateChatTabPro
         cursorByRoomId.set(targetRoomId, {
           id: targetRoomId,
           title: existingCursor?.title ?? room.title,
+          roomType: targetRoomType,
+          canonicalRightCharId,
           nextOrder: startOrder + msgRows.length,
+          hasMessages: true,
         });
         roomIdByTitle.set(normTitle, targetRoomId);
         if (directPairKey && !roomIdByDirectPair.has(directPairKey)) {
@@ -926,7 +1033,11 @@ export function CreateChatTab({ characters, rooms, onCreated }: CreateChatTabPro
                             className="text-xs text-[#65676B] dark:text-[#B0B3B8] truncate"
                           >
                             {m.message_type === 'timestamp'
-                              ? `[${m.content}]`
+                              ? m.content === '---'
+                                ? '─── Cuộc trò chuyện tiếp theo ───'
+                                : m.content.startsWith('---::')
+                                  ? `─── ${m.content.slice(5).trim()} ───`
+                                  : `[${m.content}]`
                               : m.message_type === 'system'
                                 ? `[Hệ thống]: ${m.content}`
                                 : `${m.is_right ? '> ' : ''}${m.character?.name ?? 'Ẩn danh'}: ${display}`}

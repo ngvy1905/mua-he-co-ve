@@ -92,6 +92,18 @@ export function ChatTab({ rooms, onSelectCharacter }: ChatTabProps) {
     });
   }, [activeRoom]);
 
+  // Xác định nhân vật cố định ở bên phải cho phòng chat 1-1 để luôn đồng nhất trái/phải
+  const canonicalDirectRightId = useMemo(() => {
+    if (!activeRoom || activeRoom.room_type !== 'direct' || roomMembers.length !== 2) {
+      return null;
+    }
+    if (activeRoom.pov_character_id) return activeRoom.pov_character_id;
+    const firstRight = activeRoom.messages.find(
+      (m) => m.message_type === 'text' && m.is_right && m.character_id
+    );
+    return firstRight?.character_id ?? null;
+  }, [activeRoom, roomMembers.length]);
+
   const totalMessages = activeRoom?.messages.length ?? 0;
   const visibleMessages = useMemo(() => {
     if (!activeRoom) return [];
@@ -349,6 +361,26 @@ export function ChatTab({ rooms, onSelectCharacter }: ChatTabProps) {
                   const prevMsg = idx > 0 ? visibleMessages[idx - 1] : null;
 
                   if (msg.message_type === 'timestamp') {
+                    const isSectionDivider =
+                      msg.content === '---' || msg.content.startsWith('---::');
+                    if (isSectionDivider) {
+                      const dividerLabel = msg.content.startsWith('---::')
+                        ? msg.content.slice(5).trim()
+                        : 'Cuộc trò chuyện tiếp theo';
+                      return (
+                        <div
+                          key={msg.id}
+                          className="py-4 flex items-center gap-3 animate-msg-in"
+                        >
+                          <div className="flex-1 h-px bg-[#D8DADF] dark:bg-[#3E4042]" />
+                          <span className="px-3 py-1 rounded-full bg-[#E7F3FF] dark:bg-[#1877F2]/20 border border-[#1877F2]/20 text-[11px] font-semibold text-[#1877F2] dark:text-[#66A6FF] shrink-0">
+                            {dividerLabel || 'Cuộc trò chuyện tiếp theo'}
+                          </span>
+                          <div className="flex-1 h-px bg-[#D8DADF] dark:bg-[#3E4042]" />
+                        </div>
+                      );
+                    }
+
                     return (
                       <div
                         key={msg.id}
@@ -374,16 +406,24 @@ export function ChatTab({ rooms, onSelectCharacter }: ChatTabProps) {
                     );
                   }
 
+                  const resolveBaseRight = (m: typeof msg) => {
+                    if (canonicalDirectRightId && m.character_id) {
+                      return m.character_id === canonicalDirectRightId;
+                    }
+                    return m.is_right;
+                  };
+
                   const isDirectFlipped =
                     activeRoom.room_type === 'direct' &&
                     roomMembers.length === 2 &&
                     flipDirectPov;
-                  const effectiveIsRight = isDirectFlipped ? !msg.is_right : msg.is_right;
+                  const baseRight = resolveBaseRight(msg);
+                  const effectiveIsRight = isDirectFlipped ? !baseRight : baseRight;
                   const prevEffectiveIsRight =
                     prevMsg && prevMsg.message_type === 'text'
                       ? isDirectFlipped
-                        ? !prevMsg.is_right
-                        : prevMsg.is_right
+                        ? !resolveBaseRight(prevMsg)
+                        : resolveBaseRight(prevMsg)
                       : false;
 
                   const prevMsgSameSide =
