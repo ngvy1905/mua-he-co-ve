@@ -80,12 +80,14 @@ export interface Comment {
   character_id: string;
   content: string;
   likes_count: number;
+  reactions?: ReactionsMap;
   fake_time: string;
   sort_order: number;
   created_at: string;
 }
 
-export interface CommentWithRelations extends Comment {
+export interface CommentWithRelations extends Omit<Comment, 'reactions'> {
+  reactions: ReactionsMap;
   character?: CharacterWithStory | null;
   replies: CommentWithRelations[];
 }

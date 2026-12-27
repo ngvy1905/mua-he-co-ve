@@ -17,6 +17,8 @@ interface FeedTabProps {
   characters: CharacterWithStory[];
   userReactions: Record<string, ReactionKey>;
   onReact: (postId: string, reaction: ReactionKey) => void;
+  userCommentReactions: Record<string, ReactionKey>;
+  onReactComment: (commentId: string, reaction: ReactionKey) => void;
   onSelectCharacter: (character: CharacterWithStory) => void;
 }
 
@@ -26,6 +28,8 @@ export function FeedTab({
   characters,
   userReactions,
   onReact,
+  userCommentReactions,
+  onReactComment,
   onSelectCharacter,
 }: FeedTabProps) {
   const [searchQuery, setSearchQuery] = useState('');
@@ -236,6 +240,8 @@ export function FeedTab({
                 post={post}
                 userReaction={userReactions[post.id] ?? null}
                 onReact={onReact}
+                userCommentReactions={userCommentReactions}
+                onReactComment={onReactComment}
                 onSelectCharacter={onSelectCharacter}
               />
             ))

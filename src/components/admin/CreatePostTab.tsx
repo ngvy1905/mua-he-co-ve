@@ -81,13 +81,13 @@ export function CreatePostTab({ characters, onCreated }: CreatePostTabProps) {
           {
             author: c2,
             content: 'Đi liền, chờ 5 phút!',
-            likes: 10,
+            reactions: { love: 10, haha: 5 },
             fake_time: '2 phút trước',
             replies: [
               {
                 author: c1,
                 content: 'Nhớ mang ví nha bạn hiền.',
-                likes: 6,
+                reactions: { haha: 14, like: 3 },
                 fake_time: '1 phút trước',
               },
             ],
@@ -102,10 +102,10 @@ export function CreatePostTab({ characters, onCreated }: CreatePostTabProps) {
       },
       {
         author: c2,
-        content: 'Bài viết thứ 2: cũng hỗ trợ viết bình luận dạng kịch bản rút gọn luôn!',
+        content: 'Bài viết thứ 2: cũng hỗ trợ viết bình luận dạng kịch bản rút gọn kèm đủ 6 cảm xúc!',
         fake_time: 'Giờ Tý',
         reactions: { like: 25, haha: 30 },
-        comments: `${c1}: Đỉnh quá bạn ơi! | 12 | 5 phút trước\n-> ${c2}: Quá khen rồi. | 8 | 3 phút trước`,
+        comments: `${c1}: Đỉnh quá bạn ơi! | 😆12 ❤️8 | 5 phút trước\n-> ${c2}: Quá khen rồi. | 👍5 ❤️4 | 3 phút trước`,
       },
     ];
 
@@ -177,6 +177,7 @@ export function CreatePostTab({ characters, onCreated }: CreatePostTabProps) {
             character_id: item.characterId,
             content: item.content,
             likes_count: item.likesCount,
+            reactions: item.reactions,
             fake_time: item.fakeTime,
             sort_order: i,
           })
@@ -255,6 +256,7 @@ export function CreatePostTab({ characters, onCreated }: CreatePostTabProps) {
               character_id: rootCmt.characterId,
               content: rootCmt.content,
               likes_count: rootCmt.likesCount,
+              reactions: rootCmt.reactions,
               fake_time: rootCmt.fakeTime,
               sort_order: sortOrder++,
             })
@@ -273,6 +275,7 @@ export function CreatePostTab({ characters, onCreated }: CreatePostTabProps) {
               character_id: r.characterId,
               content: r.content,
               likes_count: r.likesCount,
+              reactions: r.reactions,
               fake_time: r.fakeTime,
               sort_order: sortOrder++,
             }));
@@ -487,18 +490,19 @@ export function CreatePostTab({ characters, onCreated }: CreatePostTabProps) {
               </div>
 
               <div className="p-3 rounded-xl bg-[#F0F2F5] dark:bg-[#3A3B3C]/70 text-xs text-[#65676B] dark:text-[#B0B3B8] space-y-1">
-                <p className="font-semibold text-[#050505] dark:text-[#E4E6EB]">Cú pháp mỗi dòng:</p>
+                <p className="font-semibold text-[#050505] dark:text-[#E4E6EB]">Cú pháp mỗi dòng (hỗ trợ đủ 6 cảm xúc):</p>
                 <p>
                   • Bình luận gốc:{' '}
                   <code className="px-1 py-0.5 rounded bg-white dark:bg-[#242526] text-[#1877F2]">
-                    Tên Nhân Vật: Nội dung | Số like | Thời gian
+                    Tên Nhân Vật: Nội dung | 😆20 ❤️10 | Thời gian
                   </code>
                 </p>
                 <p>
-                  • Trả lời (reply) cho bình luận gốc phía trên:{' '}
+                  • Trả lời (reply):{' '}
                   <code className="px-1 py-0.5 rounded bg-white dark:bg-[#242526] text-[#1877F2]">
-                    -&gt; Tên Nhân Vật: Nội dung | Số like | Thời gian
-                  </code>
+                    -&gt; Tên Nhân Vật: Nội dung | 15 | Thời gian
+                  </code>{' '}
+                  <span className="opacity-80">(ghi số như <code>15</code> tự hiểu là 👍15)</span>
                 </p>
               </div>
 
@@ -541,7 +545,10 @@ export function CreatePostTab({ characters, onCreated }: CreatePostTabProps) {
                       <span className="font-semibold">{item.characterName}:</span>
                       <span className="truncate flex-1">{item.content}</span>
                       <span className="shrink-0 opacity-75">
-                        👍{item.likesCount} · {item.fakeTime}
+                        {REACTION_LIST.filter((r) => item.reactions[r.key] > 0)
+                          .map((r) => `${r.emoji}${item.reactions[r.key]}`)
+                          .join(' ') || '👍0'}{' '}
+                        · {item.fakeTime}
                       </span>
                     </div>
                   ))}

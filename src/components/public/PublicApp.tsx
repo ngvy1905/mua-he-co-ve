@@ -28,6 +28,7 @@ import {
 } from '@/types/database';
 import {
   isSupabaseConfigured,
+  normalizeCommentReactions,
   normalizeReactions,
   supabase,
 } from '@/lib/supabase';
@@ -40,17 +41,39 @@ import { CharacterProfileModal } from '@/components/public/CharacterProfileModal
 type PublicTab = 'feed' | 'chat' | 'characters';
 
 const STORAGE_REACTIONS_KEY = 'mhcv-user-reactions';
+const STORAGE_COMMENT_REACTIONS_KEY = 'mhcv-user-comment-reactions';
 
-function readStoredReactions(): Record<string, ReactionKey> {
+function readStoredMap(key: string): Record<string, ReactionKey> {
   if (typeof window === 'undefined') return {};
   try {
-    const raw = window.localStorage.getItem(STORAGE_REACTIONS_KEY);
+    const raw = window.localStorage.getItem(key);
     if (!raw) return {};
     const parsed = JSON.parse(raw);
     return parsed && typeof parsed === 'object' ? parsed : {};
   } catch {
     return {};
   }
+}
+
+function updateCommentReactionsInTree(
+  comments: CommentWithRelations[],
+  commentId: string,
+  updater: (prev: CommentWithRelations['reactions']) => CommentWithRelations['reactions']
+): CommentWithRelations[] {
+  return comments.map((c) => {
+    if (c.id === commentId) {
+      return { ...c, reactions: updater(c.reactions) };
+    }
+    if (c.replies.length > 0) {
+      return {
+        ...c,
+        replies: c.replies.map((r) =>
+          r.id === commentId ? { ...r, reactions: updater(r.reactions) } : r
+        ),
+      };
+    }
+    return c;
+  });
 }
 
 export function PublicApp() {
@@ -64,6 +87,7 @@ export function PublicApp() {
   const [posts, setPosts] = useState<PostWithRelations[]>([]);
   const [chatRooms, setChatRooms] = useState<ChatRoomWithMessages[]>([]);
   const [userReactions, setUserReactions] = useState<Record<string, ReactionKey>>({});
+  const [userCommentReactions, setUserCommentReactions] = useState<Record<string, ReactionKey>>({});
   const [selectedCharacter, setSelectedCharacter] = useState<CharacterWithStory | null>(null);
 
   const fetchAllData = useCallback(async () => {
@@ -136,6 +160,7 @@ export function PublicApp() {
         for (const c of postComments) {
           nodeMap.set(c.id, {
             ...c,
+            reactions: normalizeCommentReactions(c.reactions, c.likes_count),
             character: charMap.get(c.character_id) ?? null,
             replies: [],
           });
@@ -181,7 +206,8 @@ export function PublicApp() {
         })
       );
 
-      setUserReactions(readStoredReactions());
+      setUserReactions(readStoredMap(STORAGE_REACTIONS_KEY));
+      setUserCommentReactions(readStoredMap(STORAGE_COMMENT_REACTIONS_KEY));
       setStories(storyList);
       setCharacters(charList);
       setPosts(postList);
@@ -292,6 +318,94 @@ export function PublicApp() {
       }
     },
     [userReactions]
+  );
+
+  const handleReactComment = useCallback(
+    async (commentId: string, reaction: ReactionKey) => {
+      if (!isSupabaseConfigured) return;
+
+      const prevReaction = userCommentReactions[commentId] ?? null;
+      const nextMap = { ...userCommentReactions };
+      if (prevReaction === reaction) {
+        delete nextMap[commentId];
+      } else {
+        nextMap[commentId] = reaction;
+      }
+
+      setUserCommentReactions(nextMap);
+      try {
+        window.localStorage.setItem(
+          STORAGE_COMMENT_REACTIONS_KEY,
+          JSON.stringify(nextMap)
+        );
+      } catch {
+        // Ignore storage errors
+      }
+
+      setPosts((prevPosts) =>
+        prevPosts.map((p) => ({
+          ...p,
+          comments: updateCommentReactionsInTree(p.comments, commentId, (curr) => {
+            const updated = { ...curr };
+            if (prevReaction === reaction) {
+              updated[reaction] = Math.max(0, (updated[reaction] ?? 0) - 1);
+            } else {
+              if (prevReaction) {
+                updated[prevReaction] = Math.max(0, (updated[prevReaction] ?? 0) - 1);
+              }
+              updated[reaction] = (updated[reaction] ?? 0) + 1;
+            }
+            return updated;
+          }),
+        }))
+      );
+
+      try {
+        if (prevReaction === reaction) {
+          const { data } = await supabase.rpc('increment_comment_reaction', {
+            p_comment_id: commentId,
+            p_reaction: reaction,
+            p_delta: -1,
+          });
+          if (data) {
+            setPosts((prevPosts) =>
+              prevPosts.map((p) => ({
+                ...p,
+                comments: updateCommentReactionsInTree(p.comments, commentId, () =>
+                  normalizeReactions(data)
+                ),
+              }))
+            );
+          }
+        } else {
+          if (prevReaction) {
+            await supabase.rpc('increment_comment_reaction', {
+              p_comment_id: commentId,
+              p_reaction: prevReaction,
+              p_delta: -1,
+            });
+          }
+          const { data } = await supabase.rpc('increment_comment_reaction', {
+            p_comment_id: commentId,
+            p_reaction: reaction,
+            p_delta: 1,
+          });
+          if (data) {
+            setPosts((prevPosts) =>
+              prevPosts.map((p) => ({
+                ...p,
+                comments: updateCommentReactionsInTree(p.comments, commentId, () =>
+                  normalizeReactions(data)
+                ),
+              }))
+            );
+          }
+        }
+      } catch {
+        // Keep optimistic UI
+      }
+    },
+    [userCommentReactions]
   );
 
   const navItems: { id: PublicTab; label: string; icon: React.ReactNode; badge?: number }[] = [
@@ -455,6 +569,8 @@ export function PublicApp() {
                 characters={characters}
                 userReactions={userReactions}
                 onReact={handleReact}
+                userCommentReactions={userCommentReactions}
+                onReactComment={handleReactComment}
                 onSelectCharacter={setSelectedCharacter}
               />
             )}

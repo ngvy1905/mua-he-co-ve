@@ -25,3 +25,18 @@ export function normalizeReactions(raw: unknown): ReactionsMap {
   }
   return result;
 }
+
+export function normalizeCommentReactions(
+  raw: unknown,
+  fallbackLikesCount = 0
+): ReactionsMap {
+  const result = normalizeReactions(raw);
+  const total = (Object.keys(result) as ReactionKey[]).reduce(
+    (sum, k) => sum + result[k],
+    0
+  );
+  if (total === 0 && fallbackLikesCount > 0) {
+    result.like = Math.floor(fallbackLikesCount);
+  }
+  return result;
+}

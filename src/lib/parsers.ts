@@ -17,6 +17,7 @@ export interface ParsedCommentItem {
   characterName: string;
   content: string;
   likesCount: number;
+  reactions: ReactionsMap;
   fakeTime: string;
   isReply: boolean;
   parentIndex: number | null;
@@ -97,10 +98,77 @@ function buildCharacterLookup(characters: Character[]): Map<string, Character> {
   return map;
 }
 
+function sumReactionsMap(map: ReactionsMap): number {
+  return (Object.keys(DEFAULT_REACTIONS) as ReactionKey[]).reduce(
+    (sum, k) => sum + (map[k] ?? 0),
+    0
+  );
+}
+
+/**
+ * Hỗ trợ đọc cảm xúc trong kịch bản bình luận:
+ * - Số đơn thuần: "25" -> like: 25
+ * - Kèm emoji: "😆25 ❤️10", "👍 12, 😢 3"
+ * - Kèm tên tiếng Anh: "haha:25 love:10", "wow 5"
+ */
+function parseCommentReactionsToken(token: string): ReactionsMap | null {
+  const trimmed = token.trim();
+  if (!trimmed) return null;
+
+  // 1. Số nguyên đơn thuần (VD: "25")
+  if (/^\d+$/.test(trimmed)) {
+    return { ...DEFAULT_REACTIONS, like: parseInt(trimmed, 10) };
+  }
+
+  const result: ReactionsMap = { ...DEFAULT_REACTIONS };
+  let matchedAny = false;
+
+  const emojiMap: Record<string, ReactionKey> = {
+    '👍': 'like',
+    '❤️': 'love',
+    '❤': 'love',
+    '♥': 'love',
+    '😆': 'haha',
+    '😂': 'haha',
+    '😮': 'wow',
+    '😢': 'sad',
+    '😭': 'sad',
+    '😡': 'angry',
+    '😠': 'angry',
+  };
+
+  // Match emoji + optional space/colon + number (or number before emoji)
+  const emojiRegex =
+    /(👍|❤️|❤|♥|😆|😂|😮|😢|😭|😡|😠)\s*:?\s*(\d+)|(\d+)\s*(👍|❤️|❤|♥|😆|😂|😮|😢|😭|😡|😠)/gu;
+  let m: RegExpExecArray | null;
+  while ((m = emojiRegex.exec(trimmed)) !== null) {
+    const emoji = m[1] ?? m[4];
+    const num = parseInt(m[2] ?? m[3], 10);
+    const key = emojiMap[emoji];
+    if (key && Number.isFinite(num) && num >= 0) {
+      result[key] += num;
+      matchedAny = true;
+    }
+  }
+
+  // Match text key + optional colon/space + number (VD: "haha:25 love:10")
+  const textRegex = /\b(like|love|haha|wow|sad|angry)\s*:?\s*(\d+)\b/gi;
+  while ((m = textRegex.exec(trimmed)) !== null) {
+    const key = m[1].toLowerCase() as ReactionKey;
+    const num = parseInt(m[2], 10);
+    if (Number.isFinite(num) && num >= 0) {
+      result[key] += num;
+      matchedAny = true;
+    }
+  }
+
+  return matchedAny ? result : null;
+}
+
 /**
  * Cú pháp bình luận:
- *   Tên Nhân Vật: Nội dung | Số like | Thời gian
- *   -> Tên Nhân Vật: Nội dung trả lời | Số like | Thời gian
+ *   Tên Nhân Vật: Nội dung | Số like hoặc cảm xúc (VD: 15 hoặc 😆20 ❤️10) | Thời gian
+ *   -> Tên Nhân Vật: Nội dung trả lời | Cảm xúc | Thời gian
  */
 export function parseCommentScript(
   script: string,
@@ -182,13 +250,13 @@ export function parseCommentScript(
       return;
     }
 
-    let likesCount = 0;
+    let reactions: ReactionsMap = { ...DEFAULT_REACTIONS };
     let fakeTime = 'Vừa xong';
 
     if (parts.length >= 2 && parts[1] !== '') {
-      const parsedLikes = Number(parts[1].replace(/[^\d-]/g, ''));
-      if (Number.isFinite(parsedLikes) && parsedLikes >= 0) {
-        likesCount = Math.floor(parsedLikes);
+      const parsedReacts = parseCommentReactionsToken(parts[1]);
+      if (parsedReacts) {
+        reactions = parsedReacts;
       } else if (parts.length === 2) {
         // Người dùng chỉ ghi "Nội dung | Thời gian"
         fakeTime = parts[1];
@@ -199,6 +267,7 @@ export function parseCommentScript(
       fakeTime = parts[2];
     }
 
+    const likesCount = sumReactionsMap(reactions);
     const itemIndex = items.length;
     items.push({
       line: lineNum,
@@ -206,6 +275,7 @@ export function parseCommentScript(
       characterName: matchedChar.name,
       content,
       likesCount,
+      reactions,
       fakeTime,
       isReply,
       parentIndex: isReply ? lastRootIndex : null,
@@ -435,12 +505,14 @@ export interface ParsedImportComment {
   characterName: string;
   content: string;
   likesCount: number;
+  reactions: ReactionsMap;
   fakeTime: string;
   replies: {
     characterId: string;
     characterName: string;
     content: string;
     likesCount: number;
+    reactions: ReactionsMap;
     fakeTime: string;
   }[];
 }
@@ -578,6 +650,7 @@ export function parsePostsImportJson(
             characterName: item.characterName,
             content: item.content,
             likesCount: item.likesCount,
+            reactions: item.reactions,
             fakeTime: item.fakeTime,
             replies: [],
           };
@@ -589,6 +662,7 @@ export function parsePostsImportJson(
             characterName: item.characterName,
             content: item.content,
             likesCount: item.likesCount,
+            reactions: item.reactions,
             fakeTime: item.fakeTime,
           });
           totalComments++;
@@ -604,7 +678,12 @@ export function parsePostsImportJson(
         const cObj = cRaw as Record<string, unknown>;
         const cAuthor = String(cObj.author ?? cObj.character ?? cObj.name ?? '').trim();
         const cContent = String(cObj.content ?? '').trim();
-        const cLikes = Math.max(0, Math.floor(Number(cObj.likes ?? cObj.likes_count ?? 0) || 0));
+        const cReactions = parseReactionsObject(cObj.reactions);
+        const cLegacyLikes = Math.max(0, Math.floor(Number(cObj.likes ?? cObj.likes_count ?? 0) || 0));
+        if (cLegacyLikes > 0 && cReactions.like === 0) {
+          cReactions.like = cLegacyLikes;
+        }
+        const cLikes = sumReactionsMap(cReactions);
         const cTime = String(cObj.fake_time ?? cObj.time ?? 'Vừa xong').trim() || 'Vừa xong';
 
         if (!cAuthor) {
@@ -634,7 +713,12 @@ export function parsePostsImportJson(
             const rObj = rRaw as Record<string, unknown>;
             const rAuthor = String(rObj.author ?? rObj.character ?? rObj.name ?? '').trim();
             const rContent = String(rObj.content ?? '').trim();
-            const rLikes = Math.max(0, Math.floor(Number(rObj.likes ?? rObj.likes_count ?? 0) || 0));
+            const rReactions = parseReactionsObject(rObj.reactions);
+            const rLegacyLikes = Math.max(0, Math.floor(Number(rObj.likes ?? rObj.likes_count ?? 0) || 0));
+            if (rLegacyLikes > 0 && rReactions.like === 0) {
+              rReactions.like = rLegacyLikes;
+            }
+            const rLikes = sumReactionsMap(rReactions);
             const rTime = String(rObj.fake_time ?? rObj.time ?? 'Vừa xong').trim() || 'Vừa xong';
 
             if (!rAuthor) {
@@ -663,6 +747,7 @@ export function parsePostsImportJson(
                 characterName: matchedReplyChar.name,
                 content: rContent,
                 likesCount: rLikes,
+                reactions: rReactions,
                 fakeTime: rTime,
               });
               totalComments++;
@@ -676,6 +761,7 @@ export function parsePostsImportJson(
             characterName: matchedCmtChar.name,
             content: cContent,
             likesCount: cLikes,
+            reactions: cReactions,
             fakeTime: cTime,
             replies,
           });

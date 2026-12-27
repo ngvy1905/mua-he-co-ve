@@ -24,6 +24,8 @@ interface PostCardProps {
   post: PostWithRelations;
   userReaction: ReactionKey | null;
   onReact: (postId: string, reaction: ReactionKey) => void;
+  userCommentReactions?: Record<string, ReactionKey>;
+  onReactComment?: (commentId: string, reaction: ReactionKey) => void;
   onSelectCharacter: (character: CharacterWithStory) => void;
   isDetailView?: boolean;
 }
@@ -32,6 +34,8 @@ export function PostCard({
   post,
   userReaction,
   onReact,
+  userCommentReactions = {},
+  onReactComment,
   onSelectCharacter,
   isDetailView = false,
 }: PostCardProps) {
@@ -254,6 +258,8 @@ export function PostCard({
             <CommentThread
               key={comment.id}
               comment={comment}
+              userCommentReactions={userCommentReactions}
+              onReactComment={onReactComment}
               onSelectCharacter={onSelectCharacter}
             />
           ))}
@@ -289,9 +295,13 @@ export function PostCard({
 
 function CommentThread({
   comment,
+  userCommentReactions,
+  onReactComment,
   onSelectCharacter,
 }: {
   comment: CommentWithRelations;
+  userCommentReactions: Record<string, ReactionKey>;
+  onReactComment?: (commentId: string, reaction: ReactionKey) => void;
   onSelectCharacter: (character: CharacterWithStory) => void;
 }) {
   const hasReplies = comment.replies.length > 0;
@@ -314,7 +324,12 @@ function CommentThread({
         />
 
         <div className="min-w-0 flex-1">
-          <CommentBubble comment={comment} onSelectCharacter={onSelectCharacter} />
+          <CommentBubble
+            comment={comment}
+            userReaction={userCommentReactions[comment.id] ?? null}
+            onReactComment={onReactComment}
+            onSelectCharacter={onSelectCharacter}
+          />
         </div>
       </div>
 
@@ -343,7 +358,12 @@ function CommentThread({
                 />
 
                 <div className="min-w-0 flex-1">
-                  <CommentBubble comment={reply} onSelectCharacter={onSelectCharacter} />
+                  <CommentBubble
+                    comment={reply}
+                    userReaction={userCommentReactions[reply.id] ?? null}
+                    onReactComment={onReactComment}
+                    onSelectCharacter={onSelectCharacter}
+                  />
                 </div>
               </div>
             );
@@ -356,13 +376,36 @@ function CommentThread({
 
 function CommentBubble({
   comment,
+  userReaction,
+  onReactComment,
   onSelectCharacter,
 }: {
   comment: CommentWithRelations;
+  userReaction: ReactionKey | null;
+  onReactComment?: (commentId: string, reaction: ReactionKey) => void;
   onSelectCharacter: (character: CharacterWithStory) => void;
 }) {
+  const [pickerOpen, setPickerOpen] = useState(false);
+
   const author = comment.character;
   const storyColor = author?.story?.color;
+
+  const totalReactions = REACTION_LIST.reduce(
+    (sum, r) => sum + (comment.reactions?.[r.key] ?? 0),
+    0
+  );
+
+  const topReactions = REACTION_LIST.filter((r) => (comment.reactions?.[r.key] ?? 0) > 0)
+    .sort((a, b) => (comment.reactions?.[b.key] ?? 0) - (comment.reactions?.[a.key] ?? 0))
+    .slice(0, 3);
+
+  const activeMeta = userReaction
+    ? REACTION_LIST.find((r) => r.key === userReaction) ?? null
+    : null;
+
+  const breakdownTooltip = REACTION_LIST.filter((r) => (comment.reactions?.[r.key] ?? 0) > 0)
+    .map((r) => `${r.emoji} ${comment.reactions[r.key]}`)
+    .join(' · ');
 
   return (
     <div className="inline-block max-w-full">
@@ -395,17 +438,74 @@ function CommentBubble({
           {comment.content}
         </p>
 
-        {comment.likes_count > 0 && (
-          <div className="absolute -bottom-2.5 right-2 flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-white dark:bg-[#242526] shadow-xs border border-[#E4E6EB] dark:border-[#3E4042] text-[11px] font-semibold text-[#65676B] dark:text-[#B0B3B8]">
-            <span>👍</span>
-            <span>{comment.likes_count}</span>
+        {totalReactions > 0 && (
+          <div
+            title={breakdownTooltip}
+            className="absolute -bottom-2.5 right-2 flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-white dark:bg-[#242526] shadow-xs border border-[#E4E6EB] dark:border-[#3E4042] text-[11px] font-semibold text-[#65676B] dark:text-[#B0B3B8]"
+          >
+            <span className="flex items-center -space-x-0.5">
+              {topReactions.map((r) => (
+                <span key={r.key}>{r.emoji}</span>
+              ))}
+            </span>
+            <span className="tabular-nums">{totalReactions}</span>
           </div>
         )}
       </div>
 
-      <div className="mt-1 ml-3 flex items-center gap-3 text-[11px] font-medium text-[#65676B] dark:text-[#B0B3B8]">
+      {/* Footer: Thời gian + nút thả 6 cảm xúc */}
+      <div className="relative mt-1 ml-3 flex items-center gap-3 text-[11px] font-medium text-[#65676B] dark:text-[#B0B3B8]">
         <span>{comment.fake_time || 'Vừa xong'}</span>
-        {comment.likes_count > 0 && <span>· {comment.likes_count} thích</span>}
+
+        {onReactComment && (
+          <div className="relative inline-flex items-center">
+            <button
+              type="button"
+              onClick={() => setPickerOpen((v) => !v)}
+              className="font-bold hover:underline cursor-pointer flex items-center gap-1 transition-colors"
+              style={{ color: activeMeta ? activeMeta.color : undefined }}
+            >
+              {activeMeta ? (
+                <>
+                  <span>{activeMeta.emoji}</span>
+                  <span>{activeMeta.label}</span>
+                </>
+              ) : (
+                <span>Thích</span>
+              )}
+            </button>
+
+            {pickerOpen && (
+              <>
+                <div
+                  className="fixed inset-0 z-20"
+                  onClick={() => setPickerOpen(false)}
+                />
+                <div className="absolute bottom-full left-0 mb-1.5 z-30 flex items-center gap-0.5 px-1.5 py-1 rounded-full bg-white dark:bg-[#242526] shadow-lg border border-[#E4E6EB] dark:border-[#3E4042]">
+                  {REACTION_LIST.map((r) => {
+                    const selected = userReaction === r.key;
+                    return (
+                      <button
+                        key={r.key}
+                        type="button"
+                        onClick={() => {
+                          onReactComment(comment.id, r.key);
+                          setPickerOpen(false);
+                        }}
+                        title={`${r.label}${selected ? ' (bấm lại để bỏ)' : ''}`}
+                        className={`w-7 h-7 flex items-center justify-center rounded-full text-base transition-transform hover:scale-125 cursor-pointer ${
+                          selected ? 'bg-[#E7F3FF] dark:bg-[#1877F2]/25 ring-1 ring-[#1877F2]/50' : ''
+                        }`}
+                      >
+                        {r.emoji}
+                      </button>
+                    );
+                  })}
+                </div>
+              </>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );

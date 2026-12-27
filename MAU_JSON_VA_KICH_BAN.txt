@@ -1,0 +1,211 @@
+========================================================================
+MÙA HÈ CÓ VE — TỔNG HỢP MẪU JSON & CÚ PHÁP KỊCH BẢN (COPY & DÁN)
+========================================================================
+
+THỨ TỰ NẠP CHUẨN:
+1. Nạp NHÂN VẬT trước (để hệ thống có sẵn bộ truyện và tên nhân vật).
+2. Sau đó nạp BÀI VIẾT hoặc PHÒNG CHAT.
+(Tên nhân vật trong Bài viết & Phòng chat phải khớp với tên đã nạp ở Bước 1.)
+
+
+========================================================================
+PHẦN 1: IMPORT HÀNG LOẠT NHÂN VẬT (TỰ TẠO BỘ TRUYỆN MỚI)
+Vị trí: /admin -> tab "Nhân vật & Import JSON" -> khung "Import hàng loạt nhân vật bằng JSON"
+========================================================================
+
+[
+  {
+    "name": "Tên Nhân Vật 1",
+    "story": "Tên Bộ Truyện A",
+    "story_color": "#E11D48",
+    "badge": "Danh hiệu (để trống nếu không có)",
+    "avatar_url": "https://link-anh-avatar.jpg",
+    "bio": "Tiểu sử ngắn hiển thị trong Hồ sơ nhân vật.",
+    "is_online": true
+  },
+  {
+    "name": "Tên Nhân Vật 2",
+    "story": "Tên Bộ Truyện A",
+    "badge": "Danh hiệu 2",
+    "avatar_url": "",
+    "bio": "Cùng bộ truyện A nên không cần ghi lại story_color.",
+    "is_online": true
+  },
+  {
+    "name": "Tên Nhân Vật 3",
+    "story": "Tên Bộ Truyện B",
+    "story_color": "#0891B2",
+    "badge": "Danh hiệu 3",
+    "avatar_url": "",
+    "bio": "Bộ truyện B chưa có sẽ được tự động tạo mới.",
+    "is_online": false
+  }
+]
+
+Ghi chú Phần 1:
+- Chỉ có "name" là bắt buộc.
+- Nếu nạp lại nhân vật trùng đúng tên cũ (khớp chữ hoa/thường), web sẽ TỰ CẬP NHẬT đè chứ KHÔNG tạo lặp 2 lần.
+- Một số mã màu đẹp cho "story_color":
+  #1877F2 (Xanh dương) | #E11D48 (Đỏ hồng)  | #7C3AED (Tím)
+  #059669 (Xanh ngọc)  | #0891B2 (Xanh biển)| #D97706 (Vàng cam)
+  #DB2777 (Hồng sen)   | #EA580C (Cam đậm)  | #0D9488 (Xanh mòng két)
+
+
+========================================================================
+PHẦN 2: IMPORT HÀNG LOẠT BÀI VIẾT + BÌNH LUẬN 2 CẤP + ẢNH + CẢM XÚC
+Vị trí: /admin -> tab "Đăng bài & Bình luận" -> bấm nút "Import JSON hàng loạt"
+========================================================================
+
+[
+  {
+    "author": "Tên Nhân Vật 1",
+    "content": "Nội dung bài đăng Facebook ở đây.\nMuốn xuống dòng thì gõ \\n như thế này.",
+    "fake_time": "Vừa xong",
+    "image_url": "https://link-anh-dinh-kem-neu-co.jpg",
+    "reactions": {
+      "like": 25,
+      "love": 18,
+      "haha": 12,
+      "wow": 3,
+      "sad": 0,
+      "angry": 0
+    },
+    "comments": [
+      {
+        "author": "Tên Nhân Vật 2",
+        "content": "Đây là bình luận gốc cấp 1 (có nhiều cảm xúc).",
+        "reactions": { "haha": 20, "love": 12, "like": 5 },
+        "fake_time": "5 phút trước",
+        "replies": [
+          {
+            "author": "Tên Nhân Vật 1",
+            "content": "Đây là bình luận trả lời (reply) có đường kẻ nối!",
+            "reactions": { "love": 8, "wow": 3 },
+            "fake_time": "3 phút trước"
+          },
+          {
+            "author": "Tên Nhân Vật 3",
+            "content": "Vẫn dùng được kiểu cũ \"likes\": 4 (tự hiểu là 👍 4).",
+            "likes": 4,
+            "fake_time": "1 phút trước"
+          }
+        ]
+      },
+      {
+        "author": "Tên Nhân Vật 3",
+        "content": "Bình luận gốc thứ 2 (không có reply).",
+        "reactions": { "sad": 6, "angry": 2 },
+        "fake_time": "Vừa xong"
+      }
+    ]
+  },
+  {
+    "author": "Tên Nhân Vật 2",
+    "content": "Kiểu rút gọn: có thể bỏ trống image_url và viết comments dạng kịch bản ngắn kèm đủ 6 cảm xúc.",
+    "fake_time": "Giờ Tý",
+    "image_url": "",
+    "reactions": { "like": 30, "haha": 45 },
+    "comments": "Tên Nhân Vật 1: Bình luận rút gọn | 😆12 ❤️8 | 5 phút trước\n-> Tên Nhân Vật 2: Trả lời rút gọn | 👍9 😢2 | 3 phút trước"
+  }
+]
+
+Ghi chú Phần 2:
+- "author" và "content" là bắt buộc.
+- "image_url": bỏ trống "" nếu bài không có ảnh.
+- "reactions": chỉ cần ghi loại cảm xúc > 0, các loại không ghi sẽ tự là 0.
+- "comments": có thể bỏ qua hoàn toàn nếu bài viết không có bình luận.
+
+
+========================================================================
+PHẦN 3: IMPORT HÀNG LOẠT PHÒNG CHAT (NHÓM & 1-1) + HÌNH ẢNH
+Vị trí: /admin -> tab "Tạo phòng chat" -> bấm nút "Import JSON hàng loạt"
+========================================================================
+
+[
+  {
+    "title": "Tên Nhóm Chat 1",
+    "description": "Mô tả ngắn của phòng chat",
+    "room_type": "group",
+    "avatar_url": "",
+    "pov_character": "Tên Nhân Vật 2",
+    "messages": [
+      { "type": "timestamp", "content": "23:45" },
+      { "type": "system", "content": "Tên Nhân Vật 1 đã tạo nhóm chat." },
+      {
+        "author": "Tên Nhân Vật 1",
+        "content": "Tin nhắn chữ bong bóng xám bên trái.",
+        "is_right": false
+      },
+      {
+        "author": "Tên Nhân Vật 1",
+        "image_url": "https://link-hinh-anh.jpg",
+        "content": "Gửi ảnh kèm chú thích (có thể bỏ trống content nếu chỉ gửi ảnh).",
+        "is_right": false
+      },
+      {
+        "author": "Tên Nhân Vật 2",
+        "content": "Tin nhắn bong bóng xanh bên phải.",
+        "is_right": true
+      },
+      {
+        "author": "Tên Nhân Vật 2",
+        "image_url": "https://link-hinh-anh-2.jpg",
+        "is_right": true
+      },
+      { "type": "timestamp", "content": "15 phút sau" },
+      {
+        "author": "Tên Nhân Vật 3",
+        "content": "Mọi người đi ngủ đi!",
+        "is_right": false
+      }
+    ]
+  },
+  {
+    "title": "Chat Riêng 1-1 (Kiểu kịch bản siêu gọn)",
+    "description": "Mỗi dòng trong messages là 1 tin nhắn",
+    "room_type": "direct",
+    "messages": [
+      "[01:15]",
+      "[Hệ thống]: Hai bạn đã kết bạn trên Messenger.",
+      "Tên Nhân Vật 1: Ngủ chưa?",
+      "Tên Nhân Vật 1: [ảnh] https://link-hinh-anh.jpg | Nhìn cái này nè!",
+      "> Tên Nhân Vật 2: Chưa, đẹp quá!",
+      "> Tên Nhân Vật 2: [ảnh] https://link-hinh-anh-2.jpg"
+    ]
+  }
+]
+
+Ghi chú Phần 3:
+- "room_type": dùng "group" cho nhóm nhiều người, hoặc "direct" cho chat riêng 1-1.
+- "pov_character": tùy chọn — nếu điền tên 1 nhân vật, mọi tin nhắn của nhân vật đó sẽ tự nằm bong bóng xanh bên phải (không cần ghi "is_right": true).
+
+
+========================================================================
+PHẦN 4: CÚ PHÁP KỊCH BẢN NHANH (KHI ĐĂNG LẺ 1 BÀI / TẠO LẺ 1 PHÒNG CHAT)
+========================================================================
+
+A. Kịch bản bình luận (ô "2. Dán nhanh kịch bản bình luận" ở chế độ Đăng lẻ 1 bài):
+   Tên Nhân Vật 1: Nội dung bình luận gốc | 😆25 ❤️10 | 10 phút trước
+   -> Tên Nhân Vật 2: Nội dung trả lời | 42 | 9 phút trước
+   -> Tên Nhân Vật 3: Trả lời tiếp theo | 😮5 😢3 | 8 phút trước
+   (Ghi số đơn thuần như 42 tự hiểu là 👍42; hoặc ghi chữ: haha:25 love:10)
+
+B. Kịch bản phòng chat (ô "Dán kịch bản hội thoại" ở chế độ Tạo lẻ 1 phòng chat):
+   [23:45]
+   [Hệ thống]: Tên Nhân Vật 1 đã đổi tên nhóm thành Hội Cú Đêm.
+   Tên Nhân Vật 1: Tin nhắn bên trái
+   Tên Nhân Vật 1: [ảnh] https://link-anh.jpg
+   Tên Nhân Vật 1: [ảnh] https://link-anh.jpg | Chú thích đi kèm ảnh
+   > Tên Nhân Vật 2: Tin nhắn màu xanh bên phải
+   > Tên Nhân Vật 2: [ảnh] https://link-anh-2.jpg | Ảnh ở bên phải
+   [15 phút sau]
+   Tên Nhân Vật 3: Kết thúc cuộc trò chuyện!
+
+
+========================================================================
+PHẦN 5: 3 QUY TẮC VÀNG ĐỂ KHÔNG BỊ LỖI CÚ PHÁP JSON
+========================================================================
+1. Mọi đoạn JSON phải mở bằng [ và đóng bằng ].
+2. Giữa các khối { ... } phải có dấu phẩy (,), NHƯNG khối { ... } cuối cùng trước dấu ] KHÔNG được có dấu phẩy.
+3. Nếu trong nội dung câu nói có dấu ngoặc kép ", hãy đổi thành dấu nháy đơn ' hoặc viết \" để không bị gãy cấu trúc JSON.
+4. Link ảnh (avatar_url, image_url) phải là link ảnh trực tiếp (bấm mở link chỉ hiện đúng bức ảnh).

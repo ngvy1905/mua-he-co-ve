@@ -25,6 +25,7 @@ import {
 } from '@/types/database';
 import {
   isSupabaseConfigured,
+  normalizeCommentReactions,
   normalizeReactions,
   supabase,
 } from '@/lib/supabase';
@@ -33,17 +34,39 @@ import { PostCard } from '@/components/public/PostCard';
 import { CharacterProfileModal } from '@/components/public/CharacterProfileModal';
 
 const STORAGE_REACTIONS_KEY = 'mhcv-user-reactions';
+const STORAGE_COMMENT_REACTIONS_KEY = 'mhcv-user-comment-reactions';
 
-function readStoredReactions(): Record<string, ReactionKey> {
+function readStoredMap(key: string): Record<string, ReactionKey> {
   if (typeof window === 'undefined') return {};
   try {
-    const raw = window.localStorage.getItem(STORAGE_REACTIONS_KEY);
+    const raw = window.localStorage.getItem(key);
     if (!raw) return {};
     const parsed = JSON.parse(raw);
     return parsed && typeof parsed === 'object' ? parsed : {};
   } catch {
     return {};
   }
+}
+
+function updateCommentReactionsInTree(
+  comments: CommentWithRelations[],
+  commentId: string,
+  updater: (prev: CommentWithRelations['reactions']) => CommentWithRelations['reactions']
+): CommentWithRelations[] {
+  return comments.map((c) => {
+    if (c.id === commentId) {
+      return { ...c, reactions: updater(c.reactions) };
+    }
+    if (c.replies.length > 0) {
+      return {
+        ...c,
+        replies: c.replies.map((r) =>
+          r.id === commentId ? { ...r, reactions: updater(r.reactions) } : r
+        ),
+      };
+    }
+    return c;
+  });
 }
 
 export function SinglePostView() {
@@ -56,6 +79,7 @@ export function SinglePostView() {
   const [post, setPost] = useState<PostWithRelations | null>(null);
   const [allPosts, setAllPosts] = useState<PostWithRelations[]>([]);
   const [userReactions, setUserReactions] = useState<Record<string, ReactionKey>>({});
+  const [userCommentReactions, setUserCommentReactions] = useState<Record<string, ReactionKey>>({});
   const [selectedCharacter, setSelectedCharacter] = useState<CharacterWithStory | null>(null);
   const [copied, setCopied] = useState(false);
 
@@ -106,6 +130,7 @@ export function SinglePostView() {
       for (const c of rawComments) {
         nodeMap.set(c.id, {
           ...c,
+          reactions: normalizeCommentReactions(c.reactions, c.likes_count),
           character: charMap.get(c.character_id) ?? null,
           replies: [],
         });
@@ -127,7 +152,8 @@ export function SinglePostView() {
         total_comments: p.id === postId ? rawComments.length : 0,
       }));
 
-      setUserReactions(readStoredReactions());
+      setUserReactions(readStoredMap(STORAGE_REACTIONS_KEY));
+      setUserCommentReactions(readStoredMap(STORAGE_COMMENT_REACTIONS_KEY));
       setAllPosts(enrichedAllPosts);
 
       if (!targetRawPost) {
@@ -225,6 +251,100 @@ export function SinglePostView() {
       }
     },
     [post, userReactions]
+  );
+
+  const handleReactComment = useCallback(
+    async (commentId: string, reaction: ReactionKey) => {
+      if (!isSupabaseConfigured || !post) return;
+
+      const prevReaction = userCommentReactions[commentId] ?? null;
+      const nextMap = { ...userCommentReactions };
+      if (prevReaction === reaction) {
+        delete nextMap[commentId];
+      } else {
+        nextMap[commentId] = reaction;
+      }
+
+      setUserCommentReactions(nextMap);
+      try {
+        window.localStorage.setItem(
+          STORAGE_COMMENT_REACTIONS_KEY,
+          JSON.stringify(nextMap)
+        );
+      } catch {
+        // Ignore storage errors
+      }
+
+      setPost((prev) =>
+        prev
+          ? {
+              ...prev,
+              comments: updateCommentReactionsInTree(prev.comments, commentId, (curr) => {
+                const updated = { ...curr };
+                if (prevReaction === reaction) {
+                  updated[reaction] = Math.max(0, (updated[reaction] ?? 0) - 1);
+                } else {
+                  if (prevReaction) {
+                    updated[prevReaction] = Math.max(0, (updated[prevReaction] ?? 0) - 1);
+                  }
+                  updated[reaction] = (updated[reaction] ?? 0) + 1;
+                }
+                return updated;
+              }),
+            }
+          : prev
+      );
+
+      try {
+        if (prevReaction === reaction) {
+          const { data } = await supabase.rpc('increment_comment_reaction', {
+            p_comment_id: commentId,
+            p_reaction: reaction,
+            p_delta: -1,
+          });
+          if (data) {
+            setPost((prev) =>
+              prev
+                ? {
+                    ...prev,
+                    comments: updateCommentReactionsInTree(prev.comments, commentId, () =>
+                      normalizeReactions(data)
+                    ),
+                  }
+                : prev
+            );
+          }
+        } else {
+          if (prevReaction) {
+            await supabase.rpc('increment_comment_reaction', {
+              p_comment_id: commentId,
+              p_reaction: prevReaction,
+              p_delta: -1,
+            });
+          }
+          const { data } = await supabase.rpc('increment_comment_reaction', {
+            p_comment_id: commentId,
+            p_reaction: reaction,
+            p_delta: 1,
+          });
+          if (data) {
+            setPost((prev) =>
+              prev
+                ? {
+                    ...prev,
+                    comments: updateCommentReactionsInTree(prev.comments, commentId, () =>
+                      normalizeReactions(data)
+                    ),
+                  }
+                : prev
+            );
+          }
+        }
+      } catch {
+        // Keep optimistic UI
+      }
+    },
+    [post, userCommentReactions]
   );
 
   const handleCopyLink = async () => {
@@ -339,6 +459,8 @@ export function SinglePostView() {
             post={post}
             userReaction={userReactions[post.id] ?? null}
             onReact={handleReact}
+            userCommentReactions={userCommentReactions}
+            onReactComment={handleReactComment}
             onSelectCharacter={setSelectedCharacter}
             isDetailView
           />
